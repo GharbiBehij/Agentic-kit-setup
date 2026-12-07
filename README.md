@@ -2,7 +2,7 @@
 
 Guardrails for agentic software development with Claude Code: agents work test-first, cannot invent architecture, stop instead of looping, and hand real decisions to a human.
 
-> **Status: v0.1.** The installer currently sets up the **v1 backend kit**. v2 (shared core with `workflow.json`, stack profiles for any backend/web/mobile stack, frontend design source of truth, Reacause Framework) is being built: see `docs/superpowers/specs/` and `docs/superpowers/plans/`. Repos set up with v1 will need a migration to v2; prefer waiting for v2 for new repos.
+> **Status: v0.1.** The installer currently sets up the **v1 backend kit**. v2 (shared core with `workflow.json`, stack profiles for any backend/web/mobile stack, frontend design source of truth, Reacause Framework) is being built. Repos set up with v1 will need a migration to v2; prefer waiting for v2 for new repos.
 
 ## Install the plugin
 
