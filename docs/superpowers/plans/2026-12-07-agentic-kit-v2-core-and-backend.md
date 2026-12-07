@@ -10,6 +10,10 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-07-agentic-kit-core-frontend-design.md` (sections 1–9, 12–20; sections 10–11 and the frontend parts of 14–16 are Stage 3, planned separately).
 
+## Amendment (2026-12-07, approved by Behij): plugin layout
+
+The repo root is the Claude Code plugin `agentic-kit` (`.claude-plugin/plugin.json` + `marketplace.json`), published at `GharbiBehij/Agentic-kit-setup`. The installer skill moved from `agentic-kit-setup/` to `skills/agentic-kit-setup/`; every path in this plan written as `agentic-kit-setup/...` or `assets/...` means `skills/agentic-kit-setup/...`. Hooks stay installed per repo by the installer, never declared at plugin level. Task 15 validates the plugin (`tests/plugin.test.sh`, `claude plugin validate .` when available) instead of zipping `.skill` files. Work lands through a branch + pull request into `main`.
+
 ## Global Constraints
 
 - Runtime dependencies in target repos: bash + jq only (spec §20). No Node/Python helper for the engine.

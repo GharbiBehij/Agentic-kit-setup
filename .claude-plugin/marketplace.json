@@ -1,0 +1,14 @@
+{
+  "name": "agentic-kit-marketplace",
+  "owner": {
+    "name": "GharbiBehij"
+  },
+  "plugins": [
+    {
+      "name": "agentic-kit",
+      "source": "./",
+      "description": "Guardrails for agentic software development: installer plus feature, architecture-change and scorecard workflows.",
+      "version": "0.1.0"
+    }
+  ]
+}

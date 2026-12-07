@@ -4,7 +4,7 @@
 #
 # Until Task 13 ships install.sh, sandbox_new copies assets/.claude directly.
 
-KIT_SKILL_DIR="${REPO_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}/agentic-kit-setup"
+KIT_SKILL_DIR="${REPO_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}/skills/agentic-kit-setup"
 _SANDBOXES=()
 
 sandbox_new() {

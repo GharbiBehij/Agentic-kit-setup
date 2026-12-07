@@ -1,0 +1,10 @@
+{
+  "name": "agentic-kit",
+  "version": "0.1.0",
+  "description": "Guardrails for agentic software development: TDD gate, architecture source of truth, bounded loops with escalation, human approval gates, CI + CODEOWNERS. Installer (agentic-kit-setup) plus the feature, architecture-change and scorecard workflows. v0.1 installs the v1 backend kit; v2 (shared core, stack profiles, frontend, Reacause Framework) is in progress.",
+  "author": {
+    "name": "GharbiBehij"
+  },
+  "repository": "https://github.com/GharbiBehij/Agentic-kit-setup",
+  "keywords": ["tdd", "guardrails", "agents", "architecture", "ci", "superpowers"]
+}
