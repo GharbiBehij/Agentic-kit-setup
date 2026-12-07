@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# PreToolUse (Edit|Write|MultiEdit|NotebookEdit): TDD gate + architecture protection + escalation freeze.
+source "${CLAUDE_PROJECT_DIR:-.}/.claude/tdd/lib.sh"
+
+input="$(cat)"
+file="$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")"
+[ -z "$file" ] && exit 0
+rel="$(relpath "$file")"
+
+# 1. Kit internals and governance files are human-owned.
+if [[ "$rel" =~ ^\.claude/(tdd|hooks)/ || "$rel" == ".claude/settings.json" || "$rel" =~ $GOVERNANCE_REGEX ]]; then
+  block "$rel is part of the agentic kit governance and is human-owned."
+fi
+
+# 1b. ADRs: the agent drafts (Status: Proposed), only the human accepts.
+if [[ "$rel" =~ ^docs/adr/ ]]; then
+  if [ -f "$ROOT/$rel" ] && grep -Eq '^Status:[[:space:]]*Accepted' "$ROOT/$rel"; then
+    block "$rel is an Accepted ADR and is now human-owned. Propose a new ADR that supersedes it instead."
+  fi
+  new_text="$(jq -r '[.tool_input.content, .tool_input.new_string, (.tool_input.edits // [] | .[].new_string)] | map(select(. != null)) | join("\n")' <<<"$input")"
+  if grep -Eq '^Status:[[:space:]]*Accepted' <<<"$new_text"; then
+    block "Only the human can set 'Status: Accepted' on an ADR. Keep it 'Status: Proposed' and ask for approval."
+  fi
+fi
+
+is_src=0; is_test=0; is_protected=0
+[[ "$rel" =~ $SRC_REGEX ]] && is_src=1
+[[ "$rel" =~ $TEST_REGEX ]] && is_test=1
+[[ "$rel" =~ $PROTECTED_REGEX ]] && is_protected=1
+
+# 2. Escalation freeze: no production or architecture edits until the human clears it.
+esc="$(get escalated)"
+if [ -n "$esc" ] && { [ "$is_protected" = 1 ] || { [ "$is_src" = 1 ] && [ "$is_test" = 0 ]; }; }; then
+  block "Escalated ($esc). Write the escalation report and stop. Human clears with: .claude/tdd/kit.sh clear-escalation"
+fi
+
+# 3. Architecture source of truth.
+if [ "$is_protected" = 1 ]; then
+  if [ "$(get pipeline A)" != B ]; then
+    block "$rel is architecture source of truth (read-only in Pipeline A). Escalate ARCH_CHANGE_NEEDED or use the architecture-change-pipeline skill."
+  fi
+  if ! flag arch-approved; then
+    block "Pipeline B: write the ADR in docs/adr/ first. $rel unlocks only after the human approves (kit.sh approve-arch)."
+  fi
+fi
+
+# 4. TDD gate on production code.
+if [ "$is_src" = 1 ] && [ "$is_test" = 0 ]; then
+  mode="$(get mode tdd)"; state="$(get state none)"
+  if [ "$mode" = refactor ]; then
+    if [ "$state" != green ] && ! flag cycle_impl; then
+      block "Refactor mode: refactor only while the suite is green. Run .claude/tdd/run-tests.sh first."
+    fi
+  else
+    if [ "$state" != red ] && ! { [ "$state" = red-error ] && flag cycle_impl; }; then
+      case "$state" in
+        red-error) why="the last run ERRORED instead of failing on an assertion. Fix the test setup first." ;;
+        green)     why="the suite is green: write a new failing test for the next behavior first." ;;
+        *)         why="no failing test has been recorded for this task." ;;
+      esac
+      block "TDD gate for $rel: $why Run tests with .claude/tdd/run-tests.sh."
+    fi
+  fi
+  setf src_edited; setf cycle_impl; setf dirty
+fi
+exit 0

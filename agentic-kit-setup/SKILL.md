@@ -1,0 +1,88 @@
+---
+name: agentic-kit-setup
+description: Install the agentic development kit into a repo - CLAUDE.md, source-of-truth docs, TDD and architecture hooks, attempt budget, CI guard. Use once per repo before using feature-pipeline or architecture-change-pipeline.
+---
+
+# Agentic kit setup
+
+Installs the guardrails that the `feature-pipeline` and `architecture-change-pipeline` skills rely on:
+
+| Layer | What gets installed | Enforces |
+|---|---|---|
+| Instructions | `CLAUDE.md`, `docs/architecture/snapshot.md`, `docs/business-rules.md`, `docs/error-policy.md`, `docs/adr/000-template.md` | Which pipeline, which skills, the source of truth |
+| Local hooks | `.claude/hooks/*.sh`, `.claude/tdd/*.sh`, hook entries in `.claude/settings.json` | Red before production code, architecture read-only, attempt budget, no-progress stop, no finishing while red |
+| CI | `.dependency-cruiser.cjs`, `ci/arch-guard.sh`, `.github/workflows/agentic-kit.yml` | Boundaries, and "architecture changes need an Accepted ADR" for every PR |
+
+Assets are in this skill's `assets/` folder.
+
+## Steps
+
+### 1. Inspect the repo, then confirm the configuration with the human
+Find, without changing anything:
+- package manager and the command that runs the **full** test suite (`npm test`, `pnpm test`, `npx vitest run`, ...)
+- where production code lives (`src/`, `apps/*/src`, `packages/*/src`)
+- whether it is a monorepo, where shared contracts live or should live
+- existing `CLAUDE.md`, `.claude/settings.json`, CI workflows, dependency-cruiser config
+- `jq` is installed (the hooks need it)
+
+Show the human the proposed values for `assets/tdd/config.sh` (`TEST_CMD`, `SRC_REGEX`, `TEST_REGEX`, `PROTECTED_REGEX`, `MAX_ATTEMPTS`) and ask them to confirm.
+
+Ask who approves architecture changes on GitHub and set `CODE_OWNERS` accordingly: one or more GitHub handles or teams, space-separated (e.g. `@alice` or `@my-org/architects`). Never keep the shipped default (`@GharbiBehij`) for someone else's repo without asking. The handle must be a real GitHub user or team with write access, or GitHub ignores the rule. Do not install on the default branch: create a branch first.
+
+### 2. Copy the files
+| From `assets/` | To repo |
+|---|---|
+| `tdd/config.sh`, `tdd/lib.sh`, `tdd/run-tests.sh`, `tdd/kit.sh` | `.claude/tdd/` |
+| `hooks/gate-edits.sh`, `hooks/guard-bash.sh`, `hooks/require-green.sh` | `.claude/hooks/` |
+| `ci/arch-guard.sh` | `ci/arch-guard.sh` |
+| `ci/agentic-kit.yml` | `.github/workflows/agentic-kit.yml` (adapt package manager and paths) |
+| `ci/dependency-cruiser.cjs` | `.dependency-cruiser.cjs` (only if none exists; otherwise merge rules) |
+| `ci/CODEOWNERS.template` | `.github/CODEOWNERS`, replacing every `__CODE_OWNERS__` with the `CODE_OWNERS` value (merge with an existing CODEOWNERS file: keep their lines, add these) |
+| `templates/CLAUDE.md` | `CLAUDE.md` (if one exists, merge: keep their content, add the kit sections) |
+| `templates/docs/**` | `docs/**` (never overwrite existing files) |
+
+Then:
+- `chmod +x .claude/tdd/*.sh .claude/hooks/*.sh ci/arch-guard.sh`
+- Merge `assets/settings.hooks.json` into `.claude/settings.json`: append to existing `hooks` arrays, never replace other settings.
+- Add `.claude/tdd/state/` to `.gitignore`.
+- `npm i -D dependency-cruiser` if missing. For a deeper setup of module boundaries, `mattpocock-skills:setup-ts-deep-modules` can be used instead of the example rules.
+
+The kit files must be installed in the same commit or before the hooks are active: once `gate-edits.sh` runs, the agent can no longer edit `.claude/tdd/` or `.claude/hooks/`.
+
+### 3. Build the first architecture snapshot
+Fill `docs/architecture/snapshot.md` **from the existing code**, not from imagination:
+- map apps, modules and imports (read the code; `npx depcruise src --output-type text` helps)
+- record what exists today, including tolerated deviations in section 7
+- turn each row of section 3 into a dependency-cruiser rule and run it: it must pass on today's code (otherwise the rule or the snapshot is wrong)
+- optional: `mattpocock-skills:improve-codebase-architecture` for a deeper review, but changes found there go through Pipeline B later, not into this snapshot
+
+Present the snapshot to the human for approval. Fill `docs/business-rules.md` only with rules the human states or confirms.
+
+### 4. Self-test (required)
+Run and show the output:
+```bash
+.claude/tdd/kit.sh status
+.claude/tdd/run-tests.sh          # must record green or red correctly
+npx depcruise --config .dependency-cruiser.cjs src
+```
+Tell the human to restart Claude Code (hooks load at session start), then verify the gate once: in a fresh session after `kit.sh task selftest`, an edit to a production file must be blocked until a failing test is recorded.
+
+### 5. GitHub settings (the human does this; it cannot be done from the repo files)
+Tell the human to open the repo on GitHub → Settings → Branches (or Rules → Rulesets) → protect the default branch with:
+- Require a pull request before merging
+- Require review from Code Owners
+- Require status checks to pass: `agentic-kit / checks`
+- Do not allow bypassing the above settings (recommended, including for admins)
+
+Without branch protection, CI only reports and CODEOWNERS only requests a review; neither blocks a merge.
+
+### 6. Hand over
+Summarise what was installed, the config values, who the code owners are, and the human-only actions:
+- setting `Status: Accepted` on an ADR (the agent can only write `Status: Proposed`; Accepted ADRs become read-only for it)
+- `.claude/tdd/kit.sh approve-arch` (after accepting an ADR in Pipeline B)
+- `.claude/tdd/kit.sh clear-escalation` (after reading an escalation report)
+
+## Limits to state honestly
+- Hooks guard the Edit/Write tools and common Bash patterns. A shell command can still write files in ways the hooks do not see; CI is the backstop.
+- The kit cannot judge whether a red fails "for the right reason" beyond the error heuristic in `ERROR_REGEX`. Reviews still matter.
+- Gate state is shared per working copy: run implementation tasks sequentially (one worktree per parallel stream if needed).

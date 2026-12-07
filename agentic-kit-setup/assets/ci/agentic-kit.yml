@@ -1,0 +1,23 @@
+# .github/workflows/agentic-kit.yml — enforces the kit for every PR, whoever wrote the code.
+name: agentic-kit
+on:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Tests (unit + invariants + conformance + scenarios)
+        run: npm test
+      - name: Architecture boundaries
+        run: npx depcruise --config .dependency-cruiser.cjs src   # adjust the path(s) for a monorepo
+      - name: Architecture changes need an Accepted ADR
+        run: bash ci/arch-guard.sh "origin/${{ github.base_ref }}"
