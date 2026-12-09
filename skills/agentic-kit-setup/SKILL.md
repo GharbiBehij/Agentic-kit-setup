@@ -9,8 +9,8 @@ Installs the guardrails that the `feature-pipeline` and `architecture-change-pip
 
 | Layer | What gets installed | Enforces |
 |---|---|---|
-| Instructions | `CLAUDE.md`, `docs/architecture/snapshot.md`, `docs/business-rules.md`, `docs/error-policy.md`, `docs/adr/000-template.md` | Which pipeline, which skills, the source of truth |
-| Local hooks | `.claude/hooks/*.sh`, `.claude/tdd/*.sh`, hook entries in `.claude/settings.json` | Red before production code, architecture read-only, attempt budget, no-progress stop, no finishing while red |
+| Instructions | `CLAUDE.md`, `docs/architecture/snapshot.md`, `docs/business-rules.md`, `docs/error-policy.md`, `docs/adr/000-template.md`, `docs/kit/rules.md`, `docs/kit/STRICT.md`, `docs/reacause/snapshot.template.md` | Which pipeline, which skills, the source of truth |
+| Local hooks | `.claude/hooks/*.sh`, `.claude/tdd/*.sh`, `.claude/tdd/reacause/*.sh`, hook entries in `.claude/settings.json` | Red before production code, architecture read-only, attempt budget, no-progress stop, no finishing while red, Reacause snapshot gate for strict tasks |
 | CI | `.dependency-cruiser.cjs`, `ci/arch-guard.sh`, `.github/workflows/agentic-kit.yml` | Boundaries, and "architecture changes need an Accepted ADR" for every PR |
 
 Assets are in this skill's `assets/` folder.
@@ -33,18 +33,19 @@ Ask who approves architecture changes on GitHub and set `CODE_OWNERS` accordingl
 | From `assets/` | To repo |
 |---|---|
 | `tdd/config.sh`, `tdd/lib.sh`, `tdd/run-tests.sh`, `tdd/kit.sh` | `.claude/tdd/` |
-| `hooks/gate-edits.sh`, `hooks/guard-bash.sh`, `hooks/require-green.sh` | `.claude/hooks/` |
+| `hooks/gate-edits.sh`, `hooks/guard-bash.sh`, `hooks/require-green.sh`, `hooks/reacause-gate.sh`, `hooks/log-reads.sh`, `hooks/check-snapshot.sh` | `.claude/hooks/` |
+| `reacause/*.sh` (`validate-snapshot.sh`, `audit.sh`, `gate-check.sh`, `audit-report.sh`) | `.claude/tdd/reacause/` |
 | `ci/arch-guard.sh` | `ci/arch-guard.sh` |
 | `ci/agentic-kit.yml` | `.github/workflows/agentic-kit.yml` (adapt package manager and paths) |
 | `ci/dependency-cruiser.cjs` | `.dependency-cruiser.cjs` (only if none exists; otherwise merge rules) |
 | `ci/CODEOWNERS.template` | `.github/CODEOWNERS`, replacing every `__CODE_OWNERS__` with the `CODE_OWNERS` value (merge with an existing CODEOWNERS file: keep their lines, add these) |
 | `templates/CLAUDE.md` | `CLAUDE.md` (if one exists, merge: keep their content, add the kit sections) |
-| `templates/docs/**` | `docs/**` (never overwrite existing files) |
+| `templates/docs/**` (includes `docs/kit/rules.md`, `docs/kit/STRICT.md`, `docs/reacause/snapshot.template.md`) | `docs/**` (never overwrite existing files). Replace every `__CODE_OWNERS__` in the installed `docs/kit/*.md` with the `CODE_OWNERS` value, as for CODEOWNERS |
 
 Then:
-- `chmod +x .claude/tdd/*.sh .claude/hooks/*.sh ci/arch-guard.sh`
+- `chmod +x .claude/tdd/*.sh .claude/tdd/reacause/*.sh .claude/hooks/*.sh ci/arch-guard.sh`
 - Merge `assets/settings.hooks.json` into `.claude/settings.json`: append to existing `hooks` arrays, never replace other settings.
-- Add `.claude/tdd/state/` to `.gitignore`.
+- Add `.claude/tdd/state/` to `.gitignore`. Do not ignore `docs/reacause/`: snapshots are committed records.
 - `npm i -D dependency-cruiser` if missing. For a deeper setup of module boundaries, `mattpocock-skills:setup-ts-deep-modules` can be used instead of the example rules.
 
 The kit files must be installed in the same commit or before the hooks are active: once `gate-edits.sh` runs, the agent can no longer edit `.claude/tdd/` or `.claude/hooks/`.
@@ -65,7 +66,7 @@ Run and show the output:
 .claude/tdd/run-tests.sh          # must record green or red correctly
 npx depcruise --config .dependency-cruiser.cjs src
 ```
-Tell the human to restart Claude Code (hooks load at session start), then verify the gate once: in a fresh session after `kit.sh task selftest`, an edit to a production file must be blocked until a failing test is recorded.
+Tell the human to restart Claude Code (hooks load at session start). Also check the Reacause gate once: after `kit.sh task selftest` and the human running `kit.sh strict add selftest`, `kit.sh step 2` must make a source edit fail with "no snapshot for step 1"; then `kit.sh strict remove selftest`. Then verify the TDD gate once: in a fresh session after `kit.sh task selftest`, an edit to a production file must be blocked until a failing test is recorded.
 
 ### 5. GitHub settings (the human does this; it cannot be done from the repo files)
 Tell the human to open the repo on GitHub → Settings → Branches (or Rules → Rulesets) → protect the default branch with:
@@ -81,8 +82,11 @@ Summarise what was installed, the config values, who the code owners are, and th
 - setting `Status: Accepted` on an ADR (the agent can only write `Status: Proposed`; Accepted ADRs become read-only for it)
 - `.claude/tdd/kit.sh approve-arch` (after accepting an ADR in Pipeline B)
 - `.claude/tdd/kit.sh clear-escalation` (after reading an escalation report)
+- `.claude/tdd/kit.sh strict add|remove <task-id>` and editing `docs/kit/STRICT.md`: only the human decides what is strict (agents may only run `kit.sh suggest-strict`)
+- `.claude/tdd/reacause/audit-report.sh [task-id]`: the audit report, plus a spot-check that cited snapshots really support the decisions (see the `reacause-snapshot` skill)
 
 ## Limits to state honestly
 - Hooks guard the Edit/Write tools and common Bash patterns. A shell command can still write files in ways the hooks do not see; CI is the backstop.
 - The kit cannot judge whether a red fails "for the right reason" beyond the error heuristic in `ERROR_REGEX`. Reviews still matter.
+- The Reacause gate trusts agent-declared state: an agent can switch to a non-strict task id with `kit.sh task <other>`, and `kit.sh step` only refuses to go backwards. The audit report and the `Uses` field measure claimed use, not proof; the human spot-check is the backstop.
 - Gate state is shared per working copy: run implementation tasks sequentially (one worktree per parallel stream if needed).

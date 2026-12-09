@@ -20,8 +20,14 @@ In Claude Code:
 | `agentic-kit:feature-pipeline` | Pipeline A: feature, bugfix or refactor inside the approved architecture. |
 | `agentic-kit:architecture-change-pipeline` | Pipeline B: changes to architecture, contracts, business rules: ADR + human approval first. |
 | `agentic-kit:session-scorecard` | Score a session in 30 seconds; benchmark setups. |
+| `agentic-kit:reacause-snapshot` | Write and read per-step reasoning snapshots; hook-gated for human-chosen strict tasks, with an audit report. |
 
 The plugin carries the tools; **the hooks are installed per repo** by `agentic-kit-setup`, so the guardrails only apply in repos that chose them.
+
+### Reacause snapshots (strict tasks)
+For work the human marks strict (`kit.sh strict add <task-id>`, categories in `docs/kit/STRICT.md`), each step ends with a committed snapshot in `docs/reacause/<task-id>/` and the next step's edits are blocked until the agent has read it. `audit-report.sh` reports gate coverage and snapshot use.
+
+Limits: the gate trusts agent-declared task and step state (an agent can switch to a non-strict task id); hooks do not see shell writes; the report and the `Uses` field show claimed use, not proof, so spot-check cited snapshots by hand. See the `reacause-snapshot` skill.
 
 Requirements in target repos: bash, jq, git, GitHub (for CI and CODEOWNERS). Linux/macOS.
 

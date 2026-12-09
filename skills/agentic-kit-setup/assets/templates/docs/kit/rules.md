@@ -83,6 +83,7 @@ Review state is **not stored**. It is recomputed from the committed records in `
 | From | Record type | To | Writer |
 |---|---|---|---|
 | any | `deviation` | (unchanged) | implementer, at the moment of deviating |
+| any | `snapshot` | (unchanged) | any agent, at the end of every step |
 | `in_review` | `rejection` | `disputed` | reviewer / consultant |
 | `disputed` | `defense` | `defense_review` | implementer (exactly one defense round) |
 | `disputed` | `concession` | `resolved` | implementer |

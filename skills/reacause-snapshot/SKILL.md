@@ -1,0 +1,51 @@
+---
+name: reacause-snapshot
+description: Write, read and audit Reacause snapshots, the per-step reasoning records (Cause, Reason, Way of thinking, Observed, Assumed) that the next agent reads before acting. Use at the end of every step of a strict task, and for any lookup of earlier reasoning.
+---
+
+# Reacause snapshots
+
+A snapshot saves one step's reasoning chain so the next agent (or the same one in a new session) knows what was needed and what actually happened, instead of guessing. Requires the kit (`.claude/tdd/kit.sh`). Records live in `docs/reacause/<task-id>/<NN>-snapshot-<agent>.md`, are append-only, and are committed.
+
+## Who decides what is strict
+Only the human. They run `.claude/tdd/kit.sh strict add <task-id>`; categories are listed in `docs/kit/STRICT.md` (e.g. payment provider changes, service extraction). You may only raise a suggestion: `kit.sh suggest-strict "<reason>"` when a task touches an external system. Never run `kit.sh strict` (blocked) and never decide a task is not strict.
+
+## When to write a snapshot
+At the end of **every step**, strict or not. Procedure:
+1. Finish the step's code and commit it (the snapshot's `Code-ref` is the current HEAD and every file in `Files` must exist there).
+2. Copy `docs/reacause/snapshot.template.md` to `docs/reacause/<task-id>/<NN>-snapshot-<agent>.md`. `NN` is the next record number in that folder (shared with other Reacause records); `Step` is the step you just finished.
+3. Write it in one `Write` call. A hook validates it immediately and prints `INVALID: ...` lines if a header or section is wrong; fix by writing a new record, never by editing the old one.
+4. Append one line to `docs/reacause/INDEX.md`: `<task>/<NN> | <agent> | step <n> | <one-line summary>`. Keep it short enough to read in full.
+5. Start the next step: `kit.sh step <n+1>`.
+
+A correction is a **new** snapshot for the same step with `Supersedes: <NN>`; the highest `NN` for a step is the current one. Status is derived, never stored: a snapshot is stale when its `Code-ref` is unknown or its `Files` changed between `Code-ref` and HEAD.
+
+## What goes in it
+- **Cause / Reason / Way of thinking**: why the step exists, why this approach over the alternatives, how it was worked through.
+- **Observed**: only what you directly saw, each as `- [source: <file:line, command, doc>] <fact>`. Quote output verbatim where possible.
+- **Assumed**: everything not observed, each as `- <claim> (verify: <how>)`. Never mix assumptions into Observed. A later record can close one with an Observed bullet ending `(verifies: <task>/<NN>)`.
+- **Decision** and **Next step needs**: stated so the next agent can act on them.
+- **Uses**: one bullet per snapshot or source-of-truth document the reasoning relied on, with what was used: `- <task>/<NN> — <what>` or `- source-of-truth: <path> — <what>`.
+- **Conflicts**: any disagreement between snapshots, source of truth and code.
+
+## Reading rule
+- **Strict task, step >= 2**: you cannot edit anything outside `docs/reacause/` until you have `Read` the previous step's snapshot in this step (the Read tool; the hook logs the receipt) and it is not stale. If blocked, follow the message: write the missing snapshot, re-read, or write a superseding one.
+- **Any other task**: no gate. Read `docs/reacause/INDEX.md` at task start and open the snapshots that apply. Treat every snapshot as a claim to check against current code.
+
+## Conflict rules
+1. The source of truth (`docs/architecture/`, `docs/business-rules.md`, `docs/error-policy.md`, Accepted ADRs) beats everything.
+2. Live evidence (current code, real output) beats a snapshot or a lesson. Write a superseding snapshot.
+3. Strict tasks, and disagreements that stay unresolved after one defense, go to the human with both reasoning chains written out. Other disagreements the agents settle and record in **Conflicts**.
+
+## Agent memory (`memory: project`)
+An agent may enable `memory: project`. It holds **general lessons only**: task-independent, each linking the snapshot ids that support it. Never copy per-step chains into memory (the ledger is the single copy). Lessons are hypotheses: check them against current code and the source of truth before use. Keep `MEMORY.md` under 200 lines or 25KB (only that much loads at startup); curate it when it grows.
+
+## Benchmarks and audit
+- `.claude/tdd/reacause/audit-report.sh [task-id]` prints gate coverage, gate bypass, snapshot use, Observed vs Assumed counts, and unverified assumptions. Targets: coverage 100%, bypass 0.
+- **Handoff test**: give a fresh agent only the previous snapshot and ask for the next step. Record pass or fail in the task notes; the pass rate per task type shows whether snapshots are good enough.
+- **Human spot-check**: periodically open a cited snapshot and confirm it really supports the decision that cites it.
+
+## Honest limits
+- The gate trusts agent-declared state: an agent can switch to a non-strict task id with `kit.sh task other`, and `kit.sh step` only refuses to go backwards. The strict list is human-only, but task and step are not.
+- Hooks see the Edit/Write/Read tools, not shell writes (redirections, `sed -i`, ...). CI and review are the backstop.
+- The audit report and the `Uses` field measure **claimed** use, not proof that the reasoning depended on it. That is why the handoff test and the human spot-check exist.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Reacause audit report. Human-owned. Read-only: never writes the log or any record.
 # Usage: audit-report.sh [task-id]     (all tasks when no id is given)
-# Always prints exactly five lines and exits 0, whatever the log or the records contain:
+# Prints exactly five lines and exits 0 whatever the records contain; exits 1 (nothing on stdout) when jq is missing or the log cannot be read:
 #   gate_coverage: <passed>/<total> (<pct>%)
 #   gate_bypass: <n>
 #   snapshot_use: <ref>=<count> ...      (or "none")
