@@ -8,6 +8,10 @@ source "$(dirname "$0")/lib.sh"
 valid_id() { [[ "${1:-}" =~ ^[A-Za-z0-9._-]+$ ]] && [ "$1" != "." ] && [ "$1" != ".." ]; }
 # Whole-line membership in the strict-tasks list.
 is_strict() { [ -f "$STATE_DIR/strict-tasks" ] && grep -qxF -- "$1" "$STATE_DIR/strict-tasks"; }
+# The commit a step starts from: the Reacause gate judges the previous snapshot's staleness against it.
+mark_step_head() {
+  local h; if h="$(git -C "$ROOT" rev-parse --verify -q HEAD 2>/dev/null)"; then put step_head "$h"; else clr step_head; fi
+}
 
 cmd="${1:-status}"
 case "$cmd" in
@@ -33,7 +37,7 @@ case "$cmd" in
       fi
     fi
     put task "$2"; put state none; put attempts 0; put mode tdd
-    put step 1; put step_started "$(date +%s)"; clr suggested-strict
+    put step 1; put step_started "$(date +%s)"; mark_step_head; clr suggested-strict
     clr last_sig; clr src_edited; clr cycle_impl
     echo "[agentic-kit] Task '$2' started. Write a failing test first." ;;
   step)
@@ -45,7 +49,7 @@ case "$cmd" in
     if ! [ "$2" -ge "$cur" ] 2>/dev/null; then
       echo "[agentic-kit] Step $2 refused: steps cannot go back (current step is $cur). Continue at step $cur or higher; a new task starts at step 1."; exit 1
     fi
-    put step "$2"; put step_started "$(date +%s)"
+    put step "$2"; put step_started "$(date +%s)"; mark_step_head
     echo "[agentic-kit] Step $2 started." ;;
   strict)
     # HUMAN ONLY. The agent may only raise a suggestion (suggest-strict).

@@ -177,3 +177,66 @@ test_non_canonical_protected_and_adr_paths_are_checked() {
   mkdir -p "$SB/docs/adr"; printf 'Status: Accepted\n' > "$SB/docs/adr/002-y.md"
   assert_eq 2 "$(hook_edit "docs/./adr/002-y.md" "Status: Proposed")"
 }
+
+# I3: the gate must not accept a record the validator rejects, nor fall back to an older valid one.
+test_invalid_snapshot_blocks_even_after_read() {
+  _strict
+  mkdir -p "$SB/docs/reacause/t1"
+  printf 'Step: 1\nCode-ref: %s\nFiles: src/a.ts\n' "$(git -C "$SB" rev-parse HEAD)" > "$SB/$(_snap t1 01)"
+  kit step 2 >/dev/null; hook_read "$(_snap t1 01)" >/dev/null
+  assert_eq 2 "$(hook_gate src/a.ts)"
+  assert_contains "$(last_err)" "not a valid snapshot"
+}
+
+test_invalid_newest_snapshot_does_not_fall_back_to_older_valid_one() {
+  _strict; make_snapshot t1 01 1
+  printf 'Step: 1\nCode-ref: %s\nFiles: src/a.ts\n' "$(git -C "$SB" rev-parse HEAD)" > "$SB/$(_snap t1 02)"
+  kit step 2 >/dev/null; hook_read "$(_snap t1 01)" >/dev/null; hook_read "$(_snap t1 02)" >/dev/null
+  assert_eq 2 "$(hook_gate src/a.ts)"
+  assert_contains "$(last_err)" "02-snapshot-backend.md"
+}
+
+# I4 / R10: staleness is judged at the step's start commit, so a commit during the step does not lock it out.
+test_mid_step_commit_does_not_make_snapshot_stale() {
+  _strict; make_snapshot t1 01 1; sandbox_commit
+  kit step 2 >/dev/null; hook_read "$(_snap t1 01)" >/dev/null
+  assert_eq 0 "$(hook_gate src/a.ts)" "precondition"
+  echo "changed" > "$SB/src/a.ts"; sandbox_commit
+  assert_eq 0 "$(hook_gate src/b.ts)"
+}
+
+test_commit_before_step_start_still_makes_snapshot_stale() {
+  _strict; make_snapshot t1 01 1; sandbox_commit
+  echo "changed" > "$SB/src/a.ts"; sandbox_commit
+  kit step 2 >/dev/null; hook_read "$(_snap t1 01)" >/dev/null
+  assert_eq 2 "$(hook_gate src/a.ts)"
+  assert_contains "$(last_err)" "stale"
+}
+
+test_step_records_step_head() {
+  _strict; kit step 2 >/dev/null
+  assert_eq "$(git -C "$SB" rev-parse HEAD)" "$(cat "$SB/.claude/tdd/state/step_head")"
+  assert_eq "$(git -C "$SB" rev-parse HEAD)" "$(kit task t2 >/dev/null; cat "$SB/.claude/tdd/state/step_head")" "task records it too"
+}
+
+test_missing_or_unknown_step_head_blocks() {
+  _strict; make_snapshot t1 01 1; kit step 2 >/dev/null; hook_read "$(_snap t1 01)" >/dev/null
+  assert_eq 0 "$(hook_gate src/a.ts)" "precondition"
+  rm -f "$SB/.claude/tdd/state/step_head"
+  assert_eq 2 "$(hook_gate src/a.ts)"
+  assert_contains "$(last_err)" "kit.sh step 2"
+  _state step_head 0000000000000000000000000000000000000000
+  assert_eq 2 "$(hook_gate src/a.ts)"
+  _state step_head "not a sha"
+  assert_eq 2 "$(hook_gate src/a.ts)"
+}
+
+test_snapshot_newer_than_step_start_passes_after_restating_the_step() {
+  _strict; make_snapshot t1 01 1; sandbox_commit; kit step 2 >/dev/null
+  echo "changed" > "$SB/src/a.ts"; sandbox_commit
+  make_snapshot t1 02 1; hook_read "$(_snap t1 02)" >/dev/null
+  assert_eq 2 "$(hook_gate src/a.ts)"
+  assert_contains "$(last_err)" "kit.sh step 2 again"
+  kit step 2 >/dev/null; hook_read "$(_snap t1 02)" >/dev/null
+  assert_eq 0 "$(hook_gate src/a.ts)"
+}

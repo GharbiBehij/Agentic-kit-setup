@@ -18,7 +18,7 @@ At the end of **every step**, strict or not. Procedure:
 4. Append one line to `docs/reacause/INDEX.md`: `<task>/<NN> | <agent> | step <n> | <one-line summary>`. Keep it short enough to read in full.
 5. Start the next step: `kit.sh step <n+1>`.
 
-A correction is a **new** snapshot for the same step with `Supersedes: <NN>`; the highest `NN` for a step is the current one. Status is derived, never stored: a snapshot is stale when its `Code-ref` is unknown or its `Files` changed between `Code-ref` and HEAD.
+A correction is a **new** snapshot for the same step with `Supersedes: <NN>`; the highest `NN` for a step is the current one. Status is derived, never stored: a snapshot is stale when its `Code-ref` is unknown, its `Files` list is empty, a listed file does not exist at `Code-ref`, or a listed file changed between `Code-ref` and the commit the next step started from (recorded by `kit.sh step`; commits made during that step do not count). So even an investigation step must list at least one real, committed file it read in `Files`. A record the validator rejects never satisfies the gate, and the gate does not fall back to an older record for the same step.
 
 ## What goes in it
 - **Cause / Reason / Way of thinking**: why the step exists, why this approach over the alternatives, how it was worked through.

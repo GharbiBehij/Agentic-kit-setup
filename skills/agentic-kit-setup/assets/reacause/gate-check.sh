@@ -5,8 +5,11 @@
 # Exit 2: blocked via `block` (logs gate_block). Any doubt about a strict task blocks: never fail open.
 #
 # For a strict task at step N >= 2:
-#   1. the current snapshot of step N-1 exists (highest NN in docs/reacause/<task>/ with "Step: N-1");
-#   2. it is not stale: its Code-ref is a known commit and its Files are unchanged between Code-ref and HEAD;
+#   1. the current snapshot of step N-1 exists (highest NN in docs/reacause/<task>/ with "Step: N-1") and
+#      passes validate-snapshot.sh (an invalid current record blocks; there is no fallback to an older one);
+#   2. it is not stale: its Code-ref is a known commit, its Files list is not empty, every listed file exists
+#      at Code-ref, and none changed between Code-ref and state step_head (the commit recorded by
+#      kit.sh task/step when step N started; commits made during step N do not make it stale);
 #   3. the audit log has a "read" event for its path with ts >= state step_started.
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
@@ -69,8 +72,16 @@ if [ -d "$dir" ]; then
 fi
 [ -n "$best" ] || deny "no snapshot for step $prev. Write docs/reacause/$task/<NN>-snapshot-<agent>.md (Step: $prev) before acting on step $step."
 rel="$(relpath "$best")"
+# The gate reads only a few headers; the record must still be one the validator accepts.
+if ! verr="$(bash "$(dirname "${BASH_SOURCE[0]}")/validate-snapshot.sh" "$best" 2>&1)"; then
+  deny "$rel is not a valid snapshot ($(printf '%s' "$verr" | head -n 1)). Write a new valid snapshot for step $prev that supersedes it." "$rel"
+fi
 
-# --- 2. Staleness: live code beats the snapshot. ---
+# --- 2. Staleness: live code at the start of this step beats the snapshot. ---
+head="$(get step_head)"
+if ! [[ "$head" =~ ^[0-9a-f]{7,64}$ ]] || ! git -C "$ROOT" cat-file -e "$head^{commit}" 2>/dev/null; then
+  deny "no valid start commit recorded for step $step (state step_head '${head:-<none>}'). Run .claude/tdd/kit.sh step $step." "$rel"
+fi
 ref="$(header Code-ref "$best")"
 if ! [[ "$ref" =~ ^[0-9a-f]{7,64}$ ]] || ! git -C "$ROOT" cat-file -e "$ref^{commit}" 2>/dev/null; then
   deny "$rel is stale: its Code-ref '${ref:-<none>}' is not a known commit. Re-read the code and write a new snapshot for step $prev." "$rel"
@@ -81,17 +92,17 @@ for f in ${raw[@]+"${raw[@]}"}; do
   f="${f#"${f%%[![:space:]]*}"}"; f="${f%"${f##*[![:space:]]}"}"
   [ -n "$f" ] && files+=("$f")
 done
-[ "${#files[@]}" -gt 0 ] || deny "$rel is stale: it lists no Files, so it cannot be checked against HEAD. Write a new snapshot for step $prev." "$rel"
+[ "${#files[@]}" -gt 0 ] || deny "$rel is stale: it lists no Files, so it cannot be checked for staleness. Write a new snapshot for step $prev." "$rel"
 # A listed file must exist at Code-ref, or the diff below is vacuously clean (deletions since are caught by the diff).
 for f in "${files[@]}"; do
   if [[ "$f" == *[[:cntrl:]]* ]] || ! git -C "$ROOT" cat-file -e "$ref:$f" 2>/dev/null; then
     deny "$rel is stale: listed file '$f' does not exist at Code-ref $ref. Re-read the code and write a new snapshot for step $prev." "$rel"
   fi
 done
-git -C "$ROOT" --literal-pathspecs diff --quiet "$ref" HEAD -- "${files[@]}" 2>/dev/null; rc=$?
+git -C "$ROOT" --literal-pathspecs diff --quiet "$ref" "$head" -- "${files[@]}" 2>/dev/null; rc=$?
 if [ "$rc" -ne 0 ]; then
-  if [ "$rc" -eq 1 ]; then why="its Files changed since Code-ref $ref"; else why="git could not compare Code-ref $ref with HEAD"; fi
-  deny "$rel is stale: $why. Re-read the code and write a new snapshot for step $prev." "$rel"
+  if [ "$rc" -eq 1 ]; then why="its Files changed between Code-ref $ref and the start of step $step ($head)"; else why="git could not compare Code-ref $ref with the start of step $step ($head)"; fi
+  deny "$rel is stale: $why. Re-read the code and write a new snapshot for step $prev (if its Code-ref is a commit made after step $step started, run .claude/tdd/kit.sh step $step again, then re-read it)." "$rel"
 fi
 
 # --- 3. Read receipt since this step started. ---
