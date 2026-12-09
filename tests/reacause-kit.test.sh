@@ -140,3 +140,8 @@ test_restart_refused_when_strict_list_is_unreadable() {
   assert_exit 1 kit task t1
   assert_contains "$(kit status)" "step=2"
 }
+
+test_step_logs_step_start_event() {
+  sandbox_new; kit task t1 >/dev/null; kit step 2 >/dev/null
+  assert_eq "t1 2" "$(jq -r 'select(.event == "step_start" and .step == 2) | "\(.task) \(.step)"' "$SB/.claude/tdd/state/reacause-audit.jsonl")"
+}

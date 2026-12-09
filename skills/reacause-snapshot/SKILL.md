@@ -41,7 +41,7 @@ A correction is a **new** snapshot for the same step with `Supersedes: <NN>`; th
 An agent may enable `memory: project`. It holds **general lessons only**: task-independent, each linking the snapshot ids that support it. Never copy per-step chains into memory (the ledger is the single copy). Lessons are hypotheses: check them against current code and the source of truth before use. Keep `MEMORY.md` under 200 lines or 25KB (only that much loads at startup); curate it when it grows.
 
 ## Benchmarks and audit
-- `.claude/tdd/reacause/audit-report.sh [task-id]` prints gate coverage, gate bypass, snapshot use, Observed vs Assumed counts, and unverified assumptions. Targets: coverage 100%, bypass 0.
+- `.claude/tdd/reacause/audit-report.sh [task-id]` prints gate coverage, gate bypass, snapshot use, Observed vs Assumed counts, and unverified assumptions. It counts steps of tasks on the strict list from `kit.sh step` events: a step whose edits passed the gate is covered, one whose edits were only blocked is a bypass, and one with no gated edit (e.g. it only wrote its snapshot) is `no_action`. Targets: coverage 100%, bypass 0. Blind spot: steps are agent-declared, so a strict task left with `kit.sh task <other>` shows `n/a`, and shell edits look like `no_action`.
 - **Handoff test**: give a fresh agent only the previous snapshot and ask for the next step. Record pass or fail in the task notes; the pass rate per task type shows whether snapshots are good enough.
 - **Human spot-check**: periodically open a cited snapshot and confirm it really supports the decision that cites it.
 

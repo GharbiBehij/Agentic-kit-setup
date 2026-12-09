@@ -64,8 +64,8 @@ test_strict_flow_end_to_end() {
   hook_read docs/reacause/t1/02-snapshot-backend.md >/dev/null
   assert_eq 0 "$(hook_gate src/a.ts)"
   local report; report="$(bash "$SB/.claude/tdd/reacause/audit-report.sh" t1)"
-  assert_contains "$report" "gate_bypass: 0"
-  assert_contains "$report" "gate_coverage: 1/1 (100%)"
+  assert_eq "gate_bypass: 0" "$(grep '^gate_bypass:' <<<"$report")"
+  assert_eq "gate_coverage: 2/2 (100%) no_action=0" "$(grep '^gate_coverage:' <<<"$report")"
 }
 
 test_docs_state_strict_list_is_per_working_copy_and_human_only() {

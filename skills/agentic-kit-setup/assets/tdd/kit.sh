@@ -3,6 +3,8 @@
 #   Agent + human:  status | task <id> | step <n> | mode tdd|refactor | pipeline A|B | suggest-strict "<reason>"
 #   HUMAN ONLY:     approve-arch | clear-escalation | strict add|remove <task-id>   (blocked for the agent by guard-bash.sh)
 source "$(dirname "$0")/lib.sh"
+# Reacause audit log (step_start events feed the audit report). Logging never fails the command.
+if [ -f "$(dirname "$0")/reacause/audit.sh" ]; then source "$(dirname "$0")/reacause/audit.sh"; else audit_event() { :; }; fi
 
 # Task ids become directory names and list entries: letters, digits, dot, underscore, hyphen; never . or ..
 valid_id() { [[ "${1:-}" =~ ^[A-Za-z0-9._-]+$ ]] && [ "$1" != "." ] && [ "$1" != ".." ]; }
@@ -50,6 +52,7 @@ case "$cmd" in
       echo "[agentic-kit] Step $2 refused: steps cannot go back (current step is $cur). Continue at step $cur or higher; a new task starts at step 1."; exit 1
     fi
     put step "$2"; put step_started "$(date +%s)"; mark_step_head
+    audit_event step_start "$(get task)" "$2"
     echo "[agentic-kit] Step $2 started." ;;
   strict)
     # HUMAN ONLY. The agent may only raise a suggestion (suggest-strict).
