@@ -98,3 +98,54 @@ hook_stop() {
 _engine_dir() { if [ -d "$SB/.claude/kit/engine" ]; then echo "$SB/.claude/kit/engine"; else echo "$SB/.claude/tdd"; fi; }
 kit()       { (cd "$SB" && bash "$(_engine_dir)/kit.sh" "$@"); }
 run_tests() { (cd "$SB" && bash "$(_engine_dir)/run-tests.sh" "$@"); }
+
+# sandbox_commit: stage everything in the sandbox and commit it (gives HEAD a sha).
+sandbox_commit() {
+  git -C "$SB" add -A
+  git -C "$SB" commit -q --allow-empty -m "${1:-sandbox commit}"
+}
+
+# make_snapshot <task-id> <NN> <step> [agent=backend] [files=src/a.ts]
+# Writes a valid Reacause snapshot at $SB/docs/reacause/<task-id>/<NN>-snapshot-<agent>.md.
+# Code-ref is the sandbox's current HEAD (commit first).
+make_snapshot() {
+  local task="$1" nn="$2" step="$3" agent="${4:-backend}" files="${5:-src/a.ts}"
+  local dir="$SB/docs/reacause/$task"
+  mkdir -p "$dir"
+  cat > "$dir/$nn-snapshot-$agent.md" <<EOT
+Type: snapshot
+Task: $task
+Step: $step
+Agent: $agent
+Date: 2026-01-01
+Strict: no
+Code-ref: $(git -C "$SB" rev-parse HEAD)
+Files: $files
+Supersedes: none
+
+## Cause
+Why this step exists.
+
+## Reason
+Why the chosen approach.
+
+## Way of thinking
+How the problem was approached.
+
+## Observed
+- [source: $files] the function returns early
+
+## Assumed
+- the caller validates input (verify: read the caller)
+
+## Decision
+Keep the early return.
+
+## Next step needs
+Nothing further.
+
+## Uses
+
+## Conflicts
+EOT
+}
