@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# PreToolUse (Edit|Write|MultiEdit|NotebookEdit): Reacause strict-task gate.
+# Reacause strict-task gate for an Edit|Write|MultiEdit|NotebookEdit payload on stdin.
+# Not wired in settings on its own: gate-edits.sh runs it as its last check, before setting any TDD flag,
+# so it runs once per edit and a blocked edit never counts as a production edit.
 # Writing Reacause records (docs/reacause/) is always allowed: that is how the gate is satisfied.
 # Every other edit runs gate-check.sh with the current task and step.
 # Fails closed: any gate-check outcome other than exit 0 blocks (exit 2).

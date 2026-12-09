@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# PreToolUse (Edit|Write|MultiEdit|NotebookEdit): TDD gate + architecture protection + escalation freeze.
+# PreToolUse (Edit|Write|MultiEdit|NotebookEdit): TDD gate + architecture protection + escalation freeze
+# + Reacause strict-task gate (reacause-gate.sh, run from here so it is evaluated once, before any TDD flag).
 source "${CLAUDE_PROJECT_DIR:-.}/.claude/tdd/lib.sh"
 
 input="$(cat)"
@@ -55,7 +56,7 @@ if [ "$is_protected" = 1 ]; then
   fi
 fi
 
-# 4. TDD gate on production code.
+# 4. TDD gate on production code (blocks only; its flags are set below, once every gate has passed).
 if [ "$is_src" = 1 ] && [ "$is_test" = 0 ]; then
   mode="$(get mode tdd)"; state="$(get state none)"
   if [ "$mode" = refactor ]; then
@@ -72,6 +73,17 @@ if [ "$is_src" = 1 ] && [ "$is_test" = 0 ]; then
       block "TDD gate for $rel: $why Run tests with .claude/tdd/run-tests.sh."
     fi
   fi
+fi
+
+# 5. Reacause strict-task gate: last check, before any flag is set. A blocked edit then never counts as a
+#    production edit, and gate_pass is logged once, only for an edit no other check here blocks.
+rgate="$(dirname "$0")/reacause-gate.sh"
+[ -f "$rgate" ] || block "Reacause gate hook missing ($rgate). Reinstall the kit."
+bash "$rgate" <<<"$input"; rc=$?
+[ "$rc" -eq 2 ] && exit 2
+[ "$rc" -eq 0 ] || block "Reacause gate failed unexpectedly (exit $rc); refusing the edit to $rel."
+
+if [ "$is_src" = 1 ] && [ "$is_test" = 0 ]; then
   setf src_edited; setf cycle_impl; setf dirty
 fi
 exit 0
