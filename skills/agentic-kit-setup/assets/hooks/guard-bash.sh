@@ -15,8 +15,8 @@ fi
 if grep -q 'docs/adr' <<<"$cmd" && grep -q 'Accepted' <<<"$cmd"; then
   block "Only the human can mark an ADR as Accepted."
 fi
-if grep -Eq 'kit\.sh[[:space:]]+(approve-arch|clear-escalation)' <<<"$cmd"; then
-  block "approve-arch and clear-escalation are human-only. Ask the human."
+if grep -Eq 'kit\.sh[[:space:]]+(approve-arch|clear-escalation|strict)' <<<"$cmd"; then
+  block "approve-arch, clear-escalation and strict are human-only. Ask the human (agents may only run kit.sh suggest-strict)."
 fi
 # Tests must go through the kit so red/green is recorded.
 if grep -Eq '(^|[;&|[:space:]])(npx[[:space:]]+)?(jest|vitest|npm[[:space:]]+(run[[:space:]]+)?test|pnpm[[:space:]]+(run[[:space:]]+)?test|yarn[[:space:]]+test)([[:space:]]|$)' <<<"$cmd" \
