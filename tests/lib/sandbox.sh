@@ -78,6 +78,22 @@ hook_edit_replace() {
   echo "$code"
 }
 
+# hook_read <relpath>  -> prints the PostToolUse(Read) hook's exit code
+hook_read() {
+  local code=0
+  jq -n --arg f "$SB/$1" '{tool_name:"Read",tool_input:{file_path:$f}}' \
+    | bash "$SB/.claude/hooks/log-reads.sh" >/dev/null 2>"$SB/.last-err" || code=$?
+  echo "$code"
+}
+
+# hook_post_write <relpath>  -> prints the PostToolUse(Write) hook's exit code
+hook_post_write() {
+  local code=0
+  jq -n --arg f "$SB/$1" '{tool_name:"Write",tool_input:{file_path:$f}}' \
+    | bash "$SB/.claude/hooks/check-snapshot.sh" >/dev/null 2>"$SB/.last-err" || code=$?
+  echo "$code"
+}
+
 # hook_bash <command>
 hook_bash() {
   local code=0
