@@ -31,6 +31,9 @@ ASM_RE='^- .+ \(verify: .+\)$'
 SOT_RE='^- source-of-truth: ([^ ]+) — .+'
 USE_RE='^- ([A-Za-z0-9._-]+)/([0-9]+) — .+'
 
+# Task ids "." and ".." match ID_RE but would escape docs/reacause/<task>/.
+is_dot() { [ "$1" = "." ] || [ "$1" = ".." ]; }
+
 section_pos() {
   local i
   for i in "${!SECTIONS[@]}"; do [ "${SECTIONS[$i]}" = "$1" ] && { echo "$i"; return; }; done
@@ -77,6 +80,7 @@ while IFS= read -r line || [ -n "$line" ]; do
       elif [[ "$line" =~ $USE_RE ]]; then
         t="${BASH_REMATCH[1]}"; n="${BASH_REMATCH[2]}"
         found=0
+        is_dot "$t" && { bad "Uses entry not found: $t/$n"; continue; }
         for g in "$ROOT/docs/reacause/$t/$n"-snapshot-*.md; do [ -f "$g" ] && found=1; done
         [ "$found" -eq 1 ] || bad "Uses entry not found: $t/$n"
       else
@@ -90,7 +94,7 @@ for h in "${HEADERS[@]}"; do
   [ -n "${HDR[$h]:-}" ] || bad "missing header $h"
 done
 [ -z "${HDR[Type]:-}" ] || [ "${HDR[Type]}" = "snapshot" ] || bad "Type must be snapshot"
-[ -z "${HDR[Task]:-}" ] || [[ "${HDR[Task]}" =~ $ID_RE ]] || bad "Task must match ^[A-Za-z0-9._-]+\$"
+[ -z "${HDR[Task]:-}" ] || { [[ "${HDR[Task]}" =~ $ID_RE ]] && ! is_dot "${HDR[Task]}"; } || bad "Task must match ^[A-Za-z0-9._-]+\$ and not be . or .."
 case "${HDR[Strict]:-yes}" in yes|no) ;; *) bad "Strict must be yes or no" ;; esac
 [ -z "${HDR[Code-ref]:-}" ] || [[ "${HDR[Code-ref]}" =~ ^[0-9a-f]{7,40}$ ]] || bad "Code-ref must be a git sha"
 [ -z "${HDR[Supersedes]:-}" ] || [ "${HDR[Supersedes]}" = "none" ] || [[ "${HDR[Supersedes]}" =~ ^[0-9]+$ ]] || bad "Supersedes must be NN or none"

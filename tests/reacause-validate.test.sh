@@ -105,3 +105,41 @@ test_template_installed_and_has_all_sections() {
     grep -q "^## $s\$" "$t" || { echo "template missing ## $s"; return 1; }
   done
 }
+
+test_dot_task_ids_are_rejected() {
+  sandbox_new; sandbox_commit; make_snapshot t1 01 1
+  local f; f="$(_snap t1 01)"
+  _sed "$f" 's/^Task: t1$/Task: ../'
+  assert_contains "$(_validate "$f")" "INVALID: Task must match"
+  _sed "$f" 's/^Task: \.\.$/Task: ./'
+  assert_contains "$(_validate "$f")" "INVALID: Task must match"
+}
+
+test_uses_dotdot_task_is_rejected() {
+  sandbox_new; sandbox_commit; make_snapshot t1 01 1
+  # a file that a ../01 ref would resolve to if the guard were missing
+  make_snapshot t1 02 2
+  : > "$SB/docs/01-snapshot-escape.md"
+  local f; f="$(_snap t1 02)"
+  _add_use "$f" '- ../01 — x'
+  assert_contains "$(_validate "$f")" "INVALID: Uses entry not found: ../01"
+  assert_exit 1 bash "$SB/.claude/tdd/reacause/validate-snapshot.sh" "$f"
+}
+
+test_uses_source_of_truth_dotdot_is_rejected() {
+  sandbox_new; sandbox_commit; make_snapshot t1 01 1
+  local f; f="$(_snap t1 01)"
+  echo outside > "$SB/../kit-outside-$$.md"
+  _add_use "$f" "- source-of-truth: ../kit-outside-$$.md — x"
+  local out; out="$(_validate "$f")"
+  rm -f "$SB/../kit-outside-$$.md"
+  assert_contains "$out" "INVALID: Uses source-of-truth not found: ../kit-outside-$$.md"
+}
+
+test_uses_malformed_line_is_reported() {
+  sandbox_new; sandbox_commit; make_snapshot t1 01 1
+  local f; f="$(_snap t1 01)"
+  _add_use "$f" 'just some prose'
+  assert_contains "$(_validate "$f")" "INVALID: Uses line malformed"
+  assert_exit 1 bash "$SB/.claude/tdd/reacause/validate-snapshot.sh" "$f"
+}
