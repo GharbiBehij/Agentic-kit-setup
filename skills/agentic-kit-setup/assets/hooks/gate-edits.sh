@@ -12,6 +12,13 @@ if [[ "$rel" =~ ^\.claude/(tdd|hooks)/ || "$rel" == ".claude/settings.json" || "
   block "$rel is part of the agentic kit governance and is human-owned."
 fi
 
+# 1a. Reacause records are append-only: an existing docs/reacause/<task>/NN-* file is never rewritten.
+#     Supersede it with a new record (next NN) instead.
+nrel="$(normpath "$rel")"
+if [[ "$nrel" =~ ^docs/reacause/[^/]+/[0-9]{2,}-[^/]*$ ]] && [ -e "$ROOT/$nrel" ]; then
+  block "$nrel is an existing Reacause record and records are append-only. Write a new record with the next NN that supersedes it instead."
+fi
+
 # 1b. ADRs: the agent drafts (Status: Proposed), only the human accepts.
 if [[ "$rel" =~ ^docs/adr/ ]]; then
   if [ -f "$ROOT/$rel" ] && grep -Eq '^Status:[[:space:]]*Accepted' "$ROOT/$rel"; then

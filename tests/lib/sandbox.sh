@@ -94,6 +94,14 @@ hook_post_write() {
   echo "$code"
 }
 
+# hook_gate <relpath>  -> prints the PreToolUse(Write) strict-task gate hook's exit code
+hook_gate() {
+  local code=0
+  jq -n --arg f "$SB/$1" '{tool_name:"Write",tool_input:{file_path:$f,content:"x"}}' \
+    | bash "$SB/.claude/hooks/reacause-gate.sh" >/dev/null 2>"$SB/.last-err" || code=$?
+  echo "$code"
+}
+
 # hook_bash <command>
 hook_bash() {
   local code=0
