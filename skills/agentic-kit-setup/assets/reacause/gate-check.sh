@@ -19,7 +19,8 @@ STRICT_LIST="$STATE_DIR/strict-tasks"
 deny() { audit_event gate_block "${task:--}" "${step:-0}" "${2:-}"; block "Strict task '$task': $1"; }
 
 # --- Is this task strict? Only a missing list means "no strict tasks". ---
-[ -n "$task" ] && [ "$task" != - ] || exit 0
+# Every task value, including "-" (no task) and "", goes through the membership check: exit 0 for a
+# non-strict task happens only after that check itself succeeded.
 [ -e "$STRICT_LIST" ] || exit 0
 [ -f "$STRICT_LIST" ] && [ -r "$STRICT_LIST" ] \
   || { audit_event gate_block "$task" "${step:-0}" ""; block "the strict-tasks list ($STRICT_LIST) exists but cannot be read; refusing to guess. Ask the human to fix it."; }
@@ -35,8 +36,10 @@ esac
 if ! [[ "$task" =~ ^[A-Za-z0-9._-]+$ ]] || [ "$task" = . ] || [ "$task" = .. ]; then
   deny "invalid task id; refusing to build record paths from it."
 fi
-[[ "$step" =~ ^[1-9][0-9]*$ ]] || deny "invalid step '$step'. Set it with .claude/tdd/kit.sh step <n>."
-[ "$step" -ge 2 ] || exit 0
+# Bounded to 9 digits (as kit.sh step) so arithmetic and comparisons cannot overflow or error.
+# The regex forbids leading zeros, so step 1 is exactly "1"; no integer test can error into exit 0.
+[[ "$step" =~ ^[1-9][0-9]{0,8}$ ]] || deny "invalid step '$step' in state. Set it with .claude/tdd/kit.sh step <n>."
+[ "$step" = 1 ] && exit 0
 prev=$((step - 1))
 
 # Header value of a record: first "Key: value" before the first "## " line, trimmed.
@@ -56,9 +59,12 @@ if [ -d "$dir" ]; then
     [ -f "$f" ] || continue
     name="${f##*/}"
     [[ "$name" =~ ^([0-9]+)-snapshot-[A-Za-z0-9._-]+\.md$ ]] || continue
-    nn=$((10#${BASH_REMATCH[1]}))
+    nn_raw="${BASH_REMATCH[1]}"
     [ "$(header Step "$f")" = "$prev" ] || continue
-    if [ "$nn" -gt "$best_nn" ]; then best="$f"; best_nn="$nn"; fi
+    # A record number too long to compare safely could hide the current snapshot: block, do not skip.
+    [ "${#nn_raw}" -le 9 ] || deny "record ${f##*/} has a record number longer than 9 digits; cannot tell which snapshot is current." "$(relpath "$f")"
+    nn=$((10#$nn_raw))
+    if ! [ "$nn" -le "$best_nn" ] 2>/dev/null; then best="$f"; best_nn="$nn"; fi
   done
 fi
 [ -n "$best" ] || deny "no snapshot for step $prev. Write docs/reacause/$task/<NN>-snapshot-<agent>.md (Step: $prev) before acting on step $step."
@@ -90,7 +96,7 @@ fi
 
 # --- 3. Read receipt since this step started. ---
 started="$(get step_started)"
-[[ "$started" =~ ^[0-9]+$ ]] || deny "no valid step start time recorded. Run .claude/tdd/kit.sh step $step." "$rel"
+[[ "$started" =~ ^[0-9]{1,12}$ ]] || deny "no valid step start time recorded. Run .claude/tdd/kit.sh step $step." "$rel"
 found=""
 if [ -f "$AUDIT_LOG" ]; then
   found="$(jq -R -r --arg p "$rel" --argjson s "$started" \

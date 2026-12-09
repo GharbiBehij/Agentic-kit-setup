@@ -119,3 +119,40 @@ test_files_missing_at_code_ref_is_stale() {
   assert_contains "$(last_err)" "stale"
   assert_contains "$(last_err)" "nope/missing.ts"
 }
+
+_state() { printf '%s' "$2" > "$SB/.claude/tdd/state/$1"; }
+
+test_overflowing_step_in_state_blocks_strict_task() {
+  _strict; kit step 3 >/dev/null
+  _state step 18446744073709551617
+  assert_eq 2 "$(hook_gate src/a.ts)"
+  assert_contains "$(last_err)" "invalid step"
+}
+
+test_non_numeric_step_in_state_blocks_strict_task() {
+  _strict; _state step abc
+  assert_eq 2 "$(hook_gate src/a.ts)"
+  _state step 02
+  assert_eq 2 "$(hook_gate src/a.ts)"
+}
+
+test_overflowing_step_started_blocks() {
+  _strict; make_snapshot t1 01 1; kit step 2 >/dev/null; hook_read "$(_snap t1 01)" >/dev/null
+  assert_eq 0 "$(hook_gate src/a.ts)" "precondition: gate passes"
+  _state step_started 99999999999999999999999
+  assert_eq 2 "$(hook_gate src/a.ts)"
+  _state step_started abc
+  assert_eq 2 "$(hook_gate src/a.ts)"
+}
+
+test_overflowing_record_number_blocks() {
+  _strict; make_snapshot t1 01 1; make_snapshot t1 18446744073709551617 1; kit step 2 >/dev/null
+  hook_read "$(_snap t1 01)" >/dev/null
+  assert_eq 2 "$(hook_gate src/a.ts)"
+}
+
+test_dash_task_id_is_checked_when_strict() {
+  sandbox_new; echo a > "$SB/src/a.ts"; sandbox_commit; kit strict add - >/dev/null
+  _state step 2
+  assert_eq 2 "$(hook_gate src/a.ts)" "no task set (task '-') but '-' is strict"
+}

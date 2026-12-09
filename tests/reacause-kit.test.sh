@@ -83,3 +83,18 @@ test_step_cannot_go_backwards() {
   assert_exit 0 kit step 4
   assert_contains "$(kit status)" "step=4"
 }
+
+test_step_refuses_overflowing_numbers() {
+  sandbox_new; kit task t1 >/dev/null; kit step 3 >/dev/null
+  assert_exit 1 kit step 18446744073709551617
+  assert_exit 1 kit step 9223372036854775808
+  assert_exit 1 kit step 1000000000
+  assert_contains "$(kit status)" "step=3"
+  assert_exit 0 kit step 999999999
+}
+
+test_step_refuses_when_current_step_is_corrupt() {
+  sandbox_new; kit task t1 >/dev/null
+  printf '18446744073709551617' > "$SB/.claude/tdd/state/step"
+  assert_exit 1 kit step 2
+}

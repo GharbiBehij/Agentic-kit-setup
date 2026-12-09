@@ -30,9 +30,11 @@ case "$cmd" in
     echo "[agentic-kit] Task '$2' started. Write a failing test first." ;;
   step)
     [ -n "$(get task)" ] || { echo "[agentic-kit] No task started. Run: kit.sh task <id>"; exit 1; }
-    [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || { echo "usage: kit.sh step <n>   (n is a positive integer)"; exit 1; }
+    # At most 9 digits: shell integer comparisons never overflow, and any comparison error refuses.
+    [[ "${2:-}" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "usage: kit.sh step <n>   (n is a positive integer, at most 9 digits)"; exit 1; }
     cur="$(get step 1)"
-    if [[ "$cur" =~ ^[0-9]+$ ]] && [ "$2" -lt "$cur" ]; then
+    [[ "$cur" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "[agentic-kit] Current step '$cur' is corrupt; refusing to change it. Restart the task (kit.sh task <id>) or ask the human."; exit 1; }
+    if ! [ "$2" -ge "$cur" ] 2>/dev/null; then
       echo "[agentic-kit] Step $2 refused: steps cannot go back (current step is $cur). Continue at step $cur or higher; a new task starts at step 1."; exit 1
     fi
     put step "$2"; put step_started "$(date +%s)"
