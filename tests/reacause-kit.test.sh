@@ -98,3 +98,45 @@ test_step_refuses_when_current_step_is_corrupt() {
   printf '18446744073709551617' > "$SB/.claude/tdd/state/step"
   assert_exit 1 kit step 2
 }
+
+# I1: a green run resets attempts to 0; restarting the same strict task must still not reset the step.
+test_strict_task_restart_with_same_id_is_refused() {
+  sandbox_new; kit task t1 >/dev/null; kit strict add t1 >/dev/null; kit step 3 >/dev/null
+  run_tests >/dev/null   # green: attempts back to 0
+  assert_exit 1 kit task t1
+  assert_contains "$(kit task t1)" "ask the human"
+  assert_contains "$(kit status)" "step=3"
+}
+
+test_non_strict_task_restart_with_same_id_still_allowed() {
+  sandbox_new; kit task t1 >/dev/null; kit step 3 >/dev/null
+  assert_exit 0 kit task t1
+  assert_contains "$(kit status)" "step=1"
+}
+
+test_corrupt_step_message_asks_the_human() {
+  sandbox_new; kit task t1 >/dev/null
+  printf 'abc' > "$SB/.claude/tdd/state/step"
+  local out; out="$(kit step 2)" || true
+  assert_contains "$out" "ask the human"
+  assert_not_contains "$out" "kit.sh task"
+}
+
+# M2: a read error while removing must not empty the list (every task would silently stop being strict).
+test_strict_remove_read_error_keeps_the_list() {
+  sandbox_new; kit strict add t1 >/dev/null; kit strict add t2 >/dev/null
+  local bin; bin="$(mktemp -d "$SB/badgrep.XXXXXX")"
+  printf '#!/bin/sh\necho "grep: read error" >&2\nexit 2\n' > "$bin/grep"; chmod +x "$bin/grep"
+  local code=0; (cd "$SB" && PATH="$bin:$PATH" bash .claude/tdd/kit.sh strict remove t1) >/dev/null 2>&1 || code=$?
+  assert_eq 1 "$code"
+  assert_eq "t1
+t2" "$(cat "$SB/.claude/tdd/state/strict-tasks")"
+  assert_no_file "$SB/.claude/tdd/state/strict-tasks.tmp"
+}
+
+test_restart_refused_when_strict_list_is_unreadable() {
+  sandbox_new; kit task t1 >/dev/null; kit step 2 >/dev/null
+  mkdir "$SB/.claude/tdd/state/strict-tasks"
+  assert_exit 1 kit task t1
+  assert_contains "$(kit status)" "step=2"
+}

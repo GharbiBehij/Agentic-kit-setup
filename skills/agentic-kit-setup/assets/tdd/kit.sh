@@ -21,8 +21,16 @@ case "$cmd" in
   task)
     [ -n "${2:-}" ] || { echo "usage: kit.sh task <id>"; exit 1; }
     valid_id "$2" || { echo "[agentic-kit] Invalid task id '$2': use letters, digits, '.', '_' or '-' (not '.' or '..')."; exit 1; }
-    if [ "$2" = "$(get task)" ] && [ "$(get attempts 0)" -gt 0 ]; then
-      echo "[agentic-kit] Task '$2' is already running with attempts used; restarting it would reset the budget. Continue it, or escalate."; exit 1
+    if [ "$2" = "$(get task)" ]; then
+      if [ "$(get attempts 0)" -gt 0 ]; then
+        echo "[agentic-kit] Task '$2' is already running with attempts used; restarting it would reset the budget. Continue it, or escalate."; exit 1
+      fi
+      # Restarting a strict task would put it back at step 1, where the Reacause gate never fires.
+      # Any doubt about the list (unreadable) is treated as strict.
+      rc=1; [ -e "$STATE_DIR/strict-tasks" ] && { grep -qxF -- "$2" "$STATE_DIR/strict-tasks" 2>/dev/null; rc=$?; }
+      if [ "$rc" -ne 1 ]; then
+        echo "[agentic-kit] Task '$2' is strict and already running; restarting it would reset its step. Continue it, or ask the human to reset it."; exit 1
+      fi
     fi
     put task "$2"; put state none; put attempts 0; put mode tdd
     put step 1; put step_started "$(date +%s)"; clr suggested-strict
@@ -33,7 +41,7 @@ case "$cmd" in
     # At most 9 digits: shell integer comparisons never overflow, and any comparison error refuses.
     [[ "${2:-}" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "usage: kit.sh step <n>   (n is a positive integer, at most 9 digits)"; exit 1; }
     cur="$(get step 1)"
-    [[ "$cur" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "[agentic-kit] Current step '$cur' is corrupt; refusing to change it. Restart the task (kit.sh task <id>) or ask the human."; exit 1; }
+    [[ "$cur" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "[agentic-kit] Current step '$cur' is corrupt; refusing to change it. Stop and ask the human to repair the kit state."; exit 1; }
     if ! [ "$2" -ge "$cur" ] 2>/dev/null; then
       echo "[agentic-kit] Step $2 refused: steps cannot go back (current step is $cur). Continue at step $cur or higher; a new task starts at step 1."; exit 1
     fi
@@ -48,7 +56,12 @@ case "$cmd" in
         echo "[agentic-kit] Task '$3' is now strict." ;;
       remove)
         if [ -f "$STATE_DIR/strict-tasks" ]; then
-          grep -vxF -- "$3" "$STATE_DIR/strict-tasks" > "$STATE_DIR/strict-tasks.tmp" || true
+          # grep exits 1 when no line is left (fine); anything above 1 is a read error: keep the list untouched.
+          grep -vxF -- "$3" "$STATE_DIR/strict-tasks" > "$STATE_DIR/strict-tasks.tmp"; rc=$?
+          if [ "$rc" -gt 1 ]; then
+            rm -f "$STATE_DIR/strict-tasks.tmp"
+            echo "[agentic-kit] Could not read $STATE_DIR/strict-tasks; the list is unchanged."; exit 1
+          fi
           mv "$STATE_DIR/strict-tasks.tmp" "$STATE_DIR/strict-tasks"
         fi
         echo "[agentic-kit] Task '$3' is no longer strict." ;;
