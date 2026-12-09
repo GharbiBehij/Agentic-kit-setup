@@ -27,7 +27,7 @@ The plugin carries the tools; **the hooks are installed per repo** by `agentic-k
 ### Reacause snapshots (strict tasks)
 For work the human marks strict (`kit.sh strict add <task-id>`, categories in `docs/kit/STRICT.md`), each step ends with a committed snapshot in `docs/reacause/<task-id>/` and the next step's edits are blocked until the agent has read it. `audit-report.sh` reports gate coverage and snapshot use.
 
-Limits: the gate trusts agent-declared task and step state (an agent can switch to a non-strict task id); hooks do not see shell writes; the report and the `Uses` field show claimed use, not proof, so spot-check cited snapshots by hand. See the `reacause-snapshot` skill.
+Limits: the strict list is per working copy, so the human must run `kit.sh strict add` in the checkout or worktree where the agent works (elsewhere the gate silently passes); the gate trusts agent-declared task and step state (an agent can switch to a non-strict task id); hooks do not see shell writes; the report and the `Uses` field show claimed use, not proof, so spot-check cited snapshots by hand. See the `reacause-snapshot` skill.
 
 Requirements in target repos: bash, jq, git, GitHub (for CI and CODEOWNERS). Linux/macOS.
 

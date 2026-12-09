@@ -54,3 +54,12 @@ test_strict_flow_end_to_end() {
   assert_contains "$report" "gate_bypass: 0"
   assert_contains "$report" "gate_coverage: 1/1 (100%)"
 }
+
+test_docs_state_strict_list_is_per_working_copy_and_human_only() {
+  local r="$ASSETS/templates/docs/kit/rules.md" f
+  for f in "$REPO_DIR/skills/reacause-snapshot/SKILL.md" "$REPO_DIR/README.md" "$REPO_DIR/skills/agentic-kit-setup/SKILL.md"; do
+    assert_contains "$(cat "$f")" "per working copy"
+  done
+  assert_contains "$(grep '^| `strict add' "$r")" "kit.sh strict add"
+  assert_contains "$(grep '^| `governance`' "$r")" "docs/kit/STRICT.md"
+}

@@ -47,5 +47,6 @@ An agent may enable `memory: project`. It holds **general lessons only**: task-i
 
 ## Honest limits
 - The gate trusts agent-declared state: an agent can switch to a non-strict task id with `kit.sh task other`, and `kit.sh step` only refuses to go backwards. The strict list is human-only, but task and step are not.
+- The strict list is per working copy (it lives in the gitignored `.claude/tdd/state/`): the human must run `kit.sh strict add <task-id>` in the working copy or worktree where the agent works. Added in another checkout, it is invisible there and the gate silently passes.
 - Hooks see the Edit/Write/Read tools, not shell writes (redirections, `sed -i`, ...). CI and review are the backstop.
 - The audit report and the `Uses` field measure **claimed** use, not proof that the reasoning depended on it. That is why the handoff test and the human spot-check exist.
