@@ -31,6 +31,10 @@ case "$cmd" in
   step)
     [ -n "$(get task)" ] || { echo "[agentic-kit] No task started. Run: kit.sh task <id>"; exit 1; }
     [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || { echo "usage: kit.sh step <n>   (n is a positive integer)"; exit 1; }
+    cur="$(get step 1)"
+    if [[ "$cur" =~ ^[0-9]+$ ]] && [ "$2" -lt "$cur" ]; then
+      echo "[agentic-kit] Step $2 refused: steps cannot go back (current step is $cur). Continue at step $cur or higher; a new task starts at step 1."; exit 1
+    fi
     put step "$2"; put step_started "$(date +%s)"
     echo "[agentic-kit] Step $2 started." ;;
   strict)

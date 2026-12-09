@@ -76,6 +76,12 @@ for f in ${raw[@]+"${raw[@]}"}; do
   [ -n "$f" ] && files+=("$f")
 done
 [ "${#files[@]}" -gt 0 ] || deny "$rel is stale: it lists no Files, so it cannot be checked against HEAD. Write a new snapshot for step $prev." "$rel"
+# A listed file must exist at Code-ref, or the diff below is vacuously clean (deletions since are caught by the diff).
+for f in "${files[@]}"; do
+  if [[ "$f" == *[[:cntrl:]]* ]] || ! git -C "$ROOT" cat-file -e "$ref:$f" 2>/dev/null; then
+    deny "$rel is stale: listed file '$f' does not exist at Code-ref $ref. Re-read the code and write a new snapshot for step $prev." "$rel"
+  fi
+done
 git -C "$ROOT" --literal-pathspecs diff --quiet "$ref" HEAD -- "${files[@]}" 2>/dev/null; rc=$?
 if [ "$rc" -ne 0 ]; then
   if [ "$rc" -eq 1 ]; then why="its Files changed since Code-ref $ref"; else why="git could not compare Code-ref $ref with HEAD"; fi

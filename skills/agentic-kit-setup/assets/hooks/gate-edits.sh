@@ -6,16 +6,19 @@ input="$(cat)"
 file="$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")"
 [ -z "$file" ] && exit 0
 rel="$(relpath "$file")"
+# Paths with newlines or other control characters can hide a different target from the path rules.
+[[ "$file" == *[[:cntrl:]]* ]] && block "refusing a file path that contains a control character (newline, tab, ...)."
 
 # 1. Kit internals and governance files are human-owned.
 if [[ "$rel" =~ ^\.claude/(tdd|hooks)/ || "$rel" == ".claude/settings.json" || "$rel" =~ $GOVERNANCE_REGEX ]]; then
   block "$rel is part of the agentic kit governance and is human-owned."
 fi
 
-# 1a. Reacause records are append-only: an existing docs/reacause/<task>/NN-* file is never rewritten.
+# 1a. Reacause records are append-only: an existing docs/reacause/<task>/<NN>-* file (NN = one or more
+#     digits, the same NN that gate-check.sh and check-snapshot.sh accept) is never rewritten.
 #     Supersede it with a new record (next NN) instead.
 nrel="$(normpath "$rel")"
-if [[ "$nrel" =~ ^docs/reacause/[^/]+/[0-9]{2,}-[^/]*$ ]] && [ -e "$ROOT/$nrel" ]; then
+if [[ "$nrel" =~ ^docs/reacause/[^/]+/[0-9]+-[^/]*$ ]] && [ -e "$ROOT/$nrel" ]; then
   block "$nrel is an existing Reacause record and records are append-only. Write a new record with the next NN that supersedes it instead."
 fi
 

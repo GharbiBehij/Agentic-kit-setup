@@ -8,6 +8,8 @@ source "${CLAUDE_PROJECT_DIR:-.}/.claude/tdd/lib.sh"
 input="$(cat)"
 file="$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input" 2>/dev/null)"
 [ -z "$file" ] && exit 0
+# Paths with newlines or other control characters can hide a different target from the exemption check.
+[[ "$file" == *[[:cntrl:]]* ]] && block "refusing a file path that contains a control character (newline, tab, ...)."
 rel="$(normpath "$(relpath "$file")")"
 
 case "$rel" in

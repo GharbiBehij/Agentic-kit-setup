@@ -4,7 +4,8 @@
 _log()   { echo "$SB/.claude/tdd/state/reacause-audit.jsonl"; }
 _snap()  { echo "docs/reacause/$1/$2-snapshot-${3:-backend}.md"; }
 _sed()   { local f="$1"; shift; sed "$@" "$f" > "$f.tmp" && mv "$f.tmp" "$f"; }
-_strict() { sandbox_new; sandbox_commit; kit task t1 >/dev/null; kit strict add t1 >/dev/null; }
+# Strict task t1 at step 1, with src/a.ts committed (snapshot Files must exist at Code-ref).
+_strict() { sandbox_new; echo "a" > "$SB/src/a.ts"; sandbox_commit; kit task t1 >/dev/null; kit strict add t1 >/dev/null; }
 
 test_non_strict_task_passes_without_snapshots() {
   sandbox_new; sandbox_commit; kit task t1 >/dev/null; kit step 2 >/dev/null
@@ -83,4 +84,38 @@ test_existing_record_is_append_only() {
   assert_eq 2 "$(hook_edit docs/reacause/t1/01-snapshot-backend.md)"
   assert_contains "$(last_err)" "append-only"
   assert_eq 0 "$(hook_edit docs/reacause/t1/02-snapshot-backend.md)"
+}
+
+# Raw hook call with an arbitrary file_path string (may contain newlines).
+_raw_hook() {
+  local hook="$1" path="$2" code=0
+  jq -n --arg f "$path" '{tool_name:"Write",tool_input:{file_path:$f,content:"x"}}' \
+    | bash "$SB/.claude/hooks/$hook" >/dev/null 2>"$SB/.last-err" || code=$?
+  echo "$code"
+}
+
+test_newline_path_cannot_claim_gate_exemption() {
+  _strict; kit step 2 >/dev/null
+  assert_eq 2 "$(_raw_hook reacause-gate.sh "$SB/docs/reacause/t1/x"$'\n'"/../../../../src/a.ts")"
+  assert_contains "$(last_err)" "control character"
+}
+
+test_newline_path_cannot_escape_append_only() {
+  _strict; make_snapshot t1 01 1
+  assert_eq 2 "$(_raw_hook gate-edits.sh "$SB/src/x"$'\n'"/../../docs/reacause/t1/01-snapshot-backend.md")"
+  assert_contains "$(last_err)" "control character"
+}
+
+test_single_digit_record_is_append_only() {
+  _strict; make_snapshot t1 5 1
+  assert_eq 2 "$(hook_edit docs/reacause/t1/5-snapshot-backend.md)"
+  assert_contains "$(last_err)" "append-only"
+}
+
+test_files_missing_at_code_ref_is_stale() {
+  _strict; make_snapshot t1 01 1 backend nope/missing.ts
+  kit step 2 >/dev/null; hook_read "$(_snap t1 01)" >/dev/null
+  assert_eq 2 "$(hook_gate src/a.ts)"
+  assert_contains "$(last_err)" "stale"
+  assert_contains "$(last_err)" "nope/missing.ts"
 }

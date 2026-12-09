@@ -35,7 +35,14 @@ relpath() { local f="$1"; f="${f#"$ROOT"/}"; printf '%s' "${f#./}"; }
 normpath() {
   local lead="" p; local -a parts=() out=()
   [[ "$1" == /* ]] && lead=/
-  IFS=/ read -r -a parts <<<"$1"
+  # Split on "/" without `read`, which would stop at the first newline.
+  local rest="$1"
+  while :; do
+    case "$rest" in
+      */*) parts+=("${rest%%/*}"); rest="${rest#*/}" ;;
+      *)   parts+=("$rest"); break ;;
+    esac
+  done
   for p in ${parts[@]+"${parts[@]}"}; do
     case "$p" in
       ''|.) ;;

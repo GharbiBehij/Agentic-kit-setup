@@ -72,3 +72,14 @@ test_task_restart_with_attempts_still_refused() {
   sandbox_new; kit task t1 >/dev/null; echo 2 > "$SB/.claude/tdd/state/attempts"
   assert_exit 1 kit task t1
 }
+
+test_step_cannot_go_backwards() {
+  sandbox_new; kit task t1 >/dev/null; kit step 3 >/dev/null
+  assert_exit 1 kit step 1
+  assert_exit 1 kit step 2
+  assert_contains "$(kit step 1)" "cannot go back"
+  assert_contains "$(kit status)" "step=3"
+  assert_exit 0 kit step 3
+  assert_exit 0 kit step 4
+  assert_contains "$(kit status)" "step=4"
+}
