@@ -78,3 +78,89 @@ test_report_filters_by_task() {
   assert_contains "$out" "gate_coverage: 0/1 (0%)"
   assert_contains "$out" "gate_bypass: 1"
 }
+
+# --- Fail closed: a broken environment must never look like a clean audit. ---
+
+test_missing_jq_fails_closed() {
+  sandbox_new
+  _ev snapshot_written t1 2
+  bin="$(mktemp -d "$SB/nojq.XXXXXX")"
+  for tool in bash dirname mkdir cat git awk sort printf date rm; do
+    p="$(command -v "$tool" 2>/dev/null)" && [ -x "$p" ] && ln -s "$p" "$bin/$tool"
+  done
+  code=0; out="$(cd "$SB" && PATH="$bin" "$bin/bash" .claude/tdd/reacause/audit-report.sh 2>"$SB/.rep-err")" || code=$?
+  [ "$code" -ne 0 ] || { echo "expected non-zero exit without jq, got 0"; return 1; }
+  assert_not_contains "$out" "(100%)"
+  assert_not_contains "$out" "gate_coverage"
+  assert_contains "$(cat "$SB/.rep-err")" "jq"
+}
+
+test_unreadable_log_fails_closed() {
+  sandbox_new
+  _ev snapshot_written t1 2; _ev gate_pass t1 2
+  chmod 000 "$(_alog)"
+  # As root, chmod 000 does not stop reads: skip the permission case there (the directory case below still runs).
+  if [ ! -r "$(_alog)" ]; then
+    code=0; out="$(_report 2>/dev/null)" || code=$?
+    [ "$code" -ne 0 ] || { echo "expected non-zero exit for an unreadable log, got 0"; return 1; }
+    assert_not_contains "$out" "(100%)"
+  fi
+  chmod 600 "$(_alog)"; rm -f "$(_alog)"
+  # An existing log that is not a readable regular file (here a directory) fails regardless of privileges.
+  mkdir "$(_alog)"
+  code=0; out="$(_report 2>"$SB/.rep-err")" || code=$?
+  [ "$code" -ne 0 ] || { echo "expected non-zero exit when the log is a directory, got 0"; return 1; }
+  assert_not_contains "$out" "(100%)"
+  assert_contains "$(cat "$SB/.rep-err")" "cannot be read"
+}
+
+test_missing_log_is_no_events() {
+  sandbox_new
+  code=0; out="$(_report)" || code=$?
+  assert_eq 0 "$code"
+  assert_eq "gate_coverage: 0/0 (100%)" "$(_line "$out" gate_coverage)"
+}
+
+# --- Hostile and odd records. ---
+
+test_hostile_records_are_counted_safely() {
+  sandbox_new; sandbox_commit
+  big=99999999999999999999999
+  make_snapshot t1 01 1
+  make_snapshot t1 02 2
+  # 02 has neither "## Observed" nor "## Assumed": it must count as zero, not crash.
+  printf 'Type: snapshot\nTask: t1\nStep: 2\n\n## Cause\nonly a cause\n\n## Uses\n' > "$(_rec t1 02)"
+  make_snapshot t1 $big 3
+  make_snapshot t1 03 3
+  # 03 verifies itself (excluded) and a snapshot of ANOTHER task (ignored).
+  _sedi "$(_rec t1 03)" 's|^## Assumed$|- [source: src/a.ts] self (verifies: t1/03) other (verifies: t2/01)\n\n## Assumed|'
+  make_snapshot t2 01 1
+  code=0; out="$(_report)" || code=$?
+  assert_eq 0 "$code"
+  assert_eq 5 "$(echo "$out" | wc -l | tr -d ' ')"
+  assert_eq "snapshot_use: none" "$(_line "$out" snapshot_use)"
+  # observed: t1/01 1 + t1/02 0 + t1/big 1 + t1/03 2 + t2/01 1; assumed: t1/01, t1/big, t1/03, t2/01 (02 has none)
+  assert_eq "evidence: observed=5 assumed=4" "$(_line "$out" evidence)"
+  assert_eq "unverified: t1/01 t1/03 t1/$big t2/01" "$(_line "$out" unverified)"
+}
+
+test_records_filter_by_task() {
+  sandbox_new; sandbox_commit
+  make_snapshot t1 01 1; make_snapshot t1 02 2
+  make_snapshot t2 01 1; make_snapshot t2 02 2
+  _sedi "$(_rec t1 02)" 's|^## Uses$|## Uses\n- t1/01 — x|'
+  _sedi "$(_rec t2 02)" 's|^## Uses$|## Uses\n- t2/01 — y|'
+  _sedi "$(_rec t2 02)" 's|^## Assumed$|- [source: src/a.ts] confirmed (verifies: t2/01)\n\n## Assumed|'
+  out="$(_report t2)"
+  assert_eq "snapshot_use: t2/01=1" "$(_line "$out" snapshot_use)"
+  assert_eq "evidence: observed=3 assumed=2" "$(_line "$out" evidence)"
+  assert_eq "unverified: t2/02" "$(_line "$out" unverified)"
+  out="$(_report t1)"
+  assert_eq "snapshot_use: t1/01=1" "$(_line "$out" snapshot_use)"
+  assert_eq "evidence: observed=2 assumed=2" "$(_line "$out" evidence)"
+  assert_eq "unverified: t1/01 t1/02" "$(_line "$out" unverified)"
+  out="$(_report)"
+  assert_eq "snapshot_use: t1/01=1 t2/01=1" "$(_line "$out" snapshot_use)"
+  assert_eq "evidence: observed=5 assumed=4" "$(_line "$out" evidence)"
+  assert_eq "unverified: t1/01 t1/02 t2/02" "$(_line "$out" unverified)"
+}

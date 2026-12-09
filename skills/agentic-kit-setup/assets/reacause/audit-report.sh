@@ -35,14 +35,20 @@ fi
 
 # --- Gate coverage from the audit log. ---
 # jq -R 'fromjson?' drops lines that are not JSON. \A..\z, not ^..$: jq's regex treats ^ and $ as line anchors.
+# Fail closed: a broken environment (no jq, unreadable log, jq error) must never look like a clean audit.
+# A missing log is simply "no events". Corrupt lines inside a readable log are skipped silently.
+fail() { echo "audit-report: $1" >&2; exit 1; }
+command -v jq >/dev/null 2>&1 || fail "jq is required but was not found; refusing to report."
 cov=""
-if [ -f "$LOG" ]; then
+if [ -e "$LOG" ] || [ -L "$LOG" ]; then
+  { [ -f "$LOG" ] && [ -r "$LOG" ]; } || fail "audit log $LOG exists but cannot be read; refusing to report."
   cov="$(jq -R -r --arg t "$task" '
       fromjson? | select(type == "object")
       | select((.task | type) == "string" and (.task | test("\\A[A-Za-z0-9._-]+\\z")) and .task != "." and .task != ".." and ($t == "" or .task == $t))
       | select(.event == "snapshot_written" or .event == "gate_pass")
       | select((.step | type) == "number" and .step >= 2 and .step == (.step | floor))
-      | "\(.event)\t\(.task)\t\(.step | tostring)"' "$LOG" 2>/dev/null)"
+      | "\(.event)\t\(.task)\t\(.step | tostring)"' "$LOG")" \
+    || fail "jq failed while reading $LOG; refusing to report."
 fi
 read -r total passed < <(printf '%s\n' "$cov" | awk -F'\t' '
   $1 == "snapshot_written" { w[$2 "\t" $3] = 1 }
