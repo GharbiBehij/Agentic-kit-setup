@@ -72,6 +72,7 @@ test_docs_state_strict_list_is_per_working_copy_and_human_only() {
   local r="$ASSETS/templates/docs/kit/rules.md" f
   for f in "$REPO_DIR/skills/reacause-snapshot/SKILL.md" "$REPO_DIR/README.md" "$REPO_DIR/skills/agentic-kit-setup/SKILL.md"; do
     assert_contains "$(cat "$f")" "per working copy"
+    assert_contains "$(grep 'per working copy' "$f")" "human must run \`kit.sh strict add"
   done
   assert_contains "$(grep '^| `strict add' "$r")" "kit.sh strict add"
   assert_contains "$(grep '^| `governance`' "$r")" "docs/kit/STRICT.md"
@@ -122,4 +123,10 @@ test_passing_edit_logs_one_gate_pass_and_counts_as_production_edit() {
   assert_eq 0 "$(_settings_edit src/a.ts)"
   assert_eq 1 "$(jq -r 'select(.event == "gate_pass")' -c "$SB/.claude/tdd/state/reacause-audit.jsonl" | wc -l | tr -d ' ')"
   assert_contains "$(kit status)" "dirty=yes"
+}
+
+test_setup_self_test_uses_a_non_source_file_for_the_reacause_check() {
+  local line; line="$(grep 'no snapshot for step 1' "$REPO_DIR/skills/agentic-kit-setup/SKILL.md")"
+  assert_contains "$line" "README.md"
+  assert_not_contains "$line" "source edit"
 }

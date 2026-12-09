@@ -66,7 +66,7 @@ Run and show the output:
 .claude/tdd/run-tests.sh          # must record green or red correctly
 npx depcruise --config .dependency-cruiser.cjs src
 ```
-Tell the human to restart Claude Code (hooks load at session start). Also check the Reacause gate once: after `kit.sh task selftest` and the human running `kit.sh strict add selftest`, `kit.sh step 2` must make a source edit fail with "no snapshot for step 1"; then `kit.sh strict remove selftest`. Then verify the TDD gate once: in a fresh session after `kit.sh task selftest`, an edit to a production file must be blocked until a failing test is recorded.
+Tell the human to restart Claude Code (hooks load at session start). Also check the Reacause gate once: after `kit.sh task selftest` and the human running `kit.sh strict add selftest`, `kit.sh step 2` must make an edit to a non-source file (e.g. `README.md`, so the TDD gate cannot be the one blocking) fail with "no snapshot for step 1"; then `kit.sh strict remove selftest`. Then verify the TDD gate once: in a fresh session after `kit.sh task selftest`, an edit to a production file must be blocked until a failing test is recorded.
 
 ### 5. GitHub settings (the human does this; it cannot be done from the repo files)
 Tell the human to open the repo on GitHub → Settings → Branches (or Rules → Rulesets) → protect the default branch with:
