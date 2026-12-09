@@ -27,6 +27,16 @@ test_governance_covers_strict_md() {
   [[ ".github/CODEOWNERS" =~ $GOVERNANCE_REGEX ]]
 }
 
+test_governance_covers_rules_md() {
+  # shellcheck source=/dev/null
+  source "$ASSETS/tdd/config.sh"
+  [[ "docs/kit/rules.md" =~ $GOVERNANCE_REGEX ]]
+  ! [[ "docs/kit/rules.md.bak" =~ $GOVERNANCE_REGEX ]]
+  sandbox_new
+  assert_eq 2 "$(hook_edit docs/kit/rules.md)"
+  assert_contains "$(last_err)" "governance"
+}
+
 test_reacause_skill_documents_protocol() {
   local f="$REPO_DIR/skills/reacause-snapshot/SKILL.md" w
   assert_file "$f"

@@ -48,7 +48,7 @@ Then:
 - Add `.claude/tdd/state/` to `.gitignore`. Do not ignore `docs/reacause/`: snapshots are committed records.
 - `npm i -D dependency-cruiser` if missing. For a deeper setup of module boundaries, `mattpocock-skills:setup-ts-deep-modules` can be used instead of the example rules.
 
-The kit files must be installed in the same commit or before the hooks are active: once `gate-edits.sh` runs, the agent can no longer edit `.claude/tdd/` or `.claude/hooks/`.
+The kit files must be installed in the same commit or before the hooks are active: once `gate-edits.sh` runs, the agent can no longer edit `.claude/tdd/`, `.claude/hooks/`, `docs/kit/rules.md` or `docs/kit/STRICT.md`. So copy `templates/docs/**` and replace `__CODE_OWNERS__` in `docs/kit/*.md` before merging the settings (the order above).
 
 ### 3. Build the first architecture snapshot
 Fill `docs/architecture/snapshot.md` **from the existing code**, not from imagination:
@@ -86,6 +86,7 @@ Summarise what was installed, the config values, who the code owners are, and th
 - `.claude/tdd/reacause/audit-report.sh [task-id]`: the audit report, plus a spot-check that cited snapshots really support the decisions (see the `reacause-snapshot` skill)
 
 ## Limits to state honestly
+- `docs/kit/rules.md` and `docs/kit/STRICT.md` are governance files (`GOVERNANCE_REGEX`): the Edit/Write hooks refuse them; a shell write to them is caught only by CODEOWNERS review.
 - Hooks guard the Edit/Write tools and common Bash patterns. A shell command can still write files in ways the hooks do not see; CI is the backstop.
 - The kit cannot judge whether a red fails "for the right reason" beyond the error heuristic in `ERROR_REGEX`. Reviews still matter.
 - The strict list is per working copy (it lives in the gitignored `.claude/tdd/state/`): the human must run `kit.sh strict add <task-id>` in the working copy or worktree where the agent works. Added in another checkout, it is invisible there and the gate silently passes.

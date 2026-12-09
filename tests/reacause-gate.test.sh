@@ -156,3 +156,24 @@ test_dash_task_id_is_checked_when_strict() {
   _state step 2
   assert_eq 2 "$(hook_gate src/a.ts)" "no task set (task '-') but '-' is strict"
 }
+
+# I2: governance and path rules must apply to the canonical path, not the raw string.
+test_non_canonical_governance_paths_are_blocked() {
+  sandbox_new; local p
+  for p in ".claude//tdd/state/strict-tasks" "docs/../.claude/tdd/state/strict-tasks" "docs/../docs/kit/STRICT.md" \
+           ".claude/./settings.json" ".claude/./hooks/gate-edits.sh" "./.claude/tdd/kit.sh" "x/../.github/CODEOWNERS" \
+           "docs//kit/rules.md"; do
+    assert_eq 2 "$(hook_edit "$p")" "$p"
+  done
+  # an absolute path that leaves the root and comes back in
+  assert_eq 2 "$(_raw_hook gate-edits.sh "$SB/../${SB##*/}/.claude/settings.json")" "root/../root"
+}
+
+test_non_canonical_protected_and_adr_paths_are_checked() {
+  sandbox_new; kit task t1 >/dev/null
+  assert_eq 2 "$(hook_edit docs/./architecture/snapshot.md)"
+  assert_eq 2 "$(hook_edit x/../docs/business-rules.md)"
+  assert_eq 2 "$(hook_edit "docs//adr/001-x.md" "Status: Accepted")"
+  mkdir -p "$SB/docs/adr"; printf 'Status: Accepted\n' > "$SB/docs/adr/002-y.md"
+  assert_eq 2 "$(hook_edit "docs/./adr/002-y.md" "Status: Proposed")"
+}
