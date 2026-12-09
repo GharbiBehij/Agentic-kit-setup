@@ -21,7 +21,16 @@ sandbox_new() {
       --code-owners "@owner" --yes >/dev/null
   elif [ -d "$KIT_SKILL_DIR/assets/.claude" ]; then
     cp -R "$KIT_SKILL_DIR/assets/.claude" "$SB/.claude"
+  else
+    # v1 kit layout: assets/tdd + assets/hooks (+ assets/reacause when present)
+    mkdir -p "$SB/.claude" "$SB/src"
+    cp -R "$KIT_SKILL_DIR/assets/tdd" "$SB/.claude/tdd"
+    cp -R "$KIT_SKILL_DIR/assets/hooks" "$SB/.claude/hooks"
+    [ -d "$KIT_SKILL_DIR/assets/reacause" ] && cp -R "$KIT_SKILL_DIR/assets/reacause" "$SB/.claude/tdd/reacause"
+    find "$SB/.claude" -name '*.sh' -exec chmod +x {} +
   fi
+  mkdir -p "$SB/src"
+  export TEST_CMD="$SB/fake-tests.sh"
 
   cat > "$SB/fake-tests.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -85,5 +94,7 @@ hook_stop() {
   echo "$code"
 }
 
-kit()       { (cd "$SB" && bash "$SB/.claude/kit/engine/kit.sh" "$@"); }
-run_tests() { (cd "$SB" && bash "$SB/.claude/kit/engine/run-tests.sh" "$@"); }
+# Use the v2 engine when installed, else the v1 .claude/tdd scripts.
+_engine_dir() { if [ -d "$SB/.claude/kit/engine" ]; then echo "$SB/.claude/kit/engine"; else echo "$SB/.claude/tdd"; fi; }
+kit()       { (cd "$SB" && bash "$(_engine_dir)/kit.sh" "$@"); }
+run_tests() { (cd "$SB" && bash "$(_engine_dir)/run-tests.sh" "$@"); }
