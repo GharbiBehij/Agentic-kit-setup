@@ -30,7 +30,8 @@ AUDIT_LOG="${AUDIT_LOG:-$STATE_DIR/reacause-audit.jsonl}"
 #   snap  = highest Step among docs/reacause/<id>/NN-snapshot-*.md, working tree and HEAD together, plus 1
 #           (deleting a committed record does not lower it); no records: 1.
 #   audit = highest step of the task's step_start events in the audit log; none: no cross-check.
-#   Consistent when there are no events, or audit is snap or snap+1 (died before writing the snapshot).
+#   Consistent when there are no events, or audit is snap-1 (snapshot written, next step not started yet),
+#   snap, or snap+1 (died before writing the snapshot). Resume at max(snap, audit); anything else refuses.
 # Fails closed: anything unreadable or unparseable is an error, never a default to step 1.
 resume_point() {
   local id="$1" rel="docs/reacause/$1" dir="$ROOT/docs/reacause/$1" f name v out line meta type obj
@@ -83,7 +84,7 @@ resume_point() {
   { [ "$snap_max" -gt 0 ] || [ "$audit_max" -gt 0 ]; } && RESUME_HISTORY=yes
   snap=$((snap_max + 1))
   [ "$snap" -le 999999999 ] || { RESUME_ERR="the snapshots put the next step at $snap, beyond 9 digits"; return 1; }
-  if [ "$audit_max" -eq 0 ] || [ "$audit_max" -eq "$snap" ] || [ "$audit_max" -eq $((snap + 1)) ]; then
+  if [ "$audit_max" -eq 0 ] || { [ "$audit_max" -ge $((snap - 1)) ] && [ "$audit_max" -le $((snap + 1)) ]; }; then
     RESUME=$(( audit_max > snap ? audit_max : snap )); return 0
   fi
   RESUME_ERR="the snapshots put it at step $snap (highest Step in $rel/ is $snap_max) but the audit log says step $audit_max was started"

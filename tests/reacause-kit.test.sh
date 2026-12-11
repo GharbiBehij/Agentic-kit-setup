@@ -188,13 +188,34 @@ test_resume_uses_uncommitted_records_too() {
   assert_contains "$(kit status)" "step=3"
 }
 
-# Decided rule: audit behind the snapshots is inconsistent, including "wrote the step-2 snapshot, had not yet
-# run kit.sh step 3" (snap 3, audit 2). The human decides; see the report's concerns.
-test_resume_refused_when_snapshot_written_but_next_step_not_started() {
-  _rstrict; make_snapshot t1 01 1; kit step 2 >/dev/null; make_snapshot t1 02 2
+# Normal end-of-step hand-off: step-2 snapshot written, kit.sh step 3 not run yet (snap 3, audit 2 = snap-1).
+test_resume_after_snapshot_written_but_next_step_not_started() {
+  _rstrict; make_snapshot t1 01 1; kit step 2 >/dev/null; make_snapshot t1 02 2; sandbox_commit
   kit task other >/dev/null
-  assert_exit 1 kit task t1
+  assert_exit 0 kit task t1
+  assert_contains "$(kit status)" "step=3"
+}
+
+test_resume_when_audit_is_one_step_behind_snapshots_resumes_at_snapshot_floor() {
+  _rstrict; kit step 3 >/dev/null; make_snapshot t1 01 1; make_snapshot t1 02 2; make_snapshot t1 03 3; sandbox_commit   # snap 4, audit 3
+  kit task other >/dev/null
+  assert_exit 0 kit task t1
+  assert_contains "$(kit status)" "step=4"
+}
+
+test_resume_refused_when_audit_is_two_steps_behind_snapshots() {
+  _rstrict; kit step 2 >/dev/null; make_snapshot t1 01 1; make_snapshot t1 02 2; make_snapshot t1 03 3; sandbox_commit   # snap 4, audit 2
+  kit task other >/dev/null
+  local out; out="$(kit task t1)" && { echo "expected refusal"; return 1; }
+  assert_contains "$out" "step 4"; assert_contains "$out" "step 2"
   assert_contains "$(kit status)" "task=other"
+}
+
+test_resume_after_explicit_step_1_and_step_1_snapshot() {
+  _rstrict; kit step 1 >/dev/null; make_snapshot t1 01 1; sandbox_commit   # snap 2, audit 1
+  kit task other >/dev/null
+  assert_exit 0 kit task t1
+  assert_contains "$(kit status)" "step=2"
 }
 
 test_resume_when_audit_is_one_step_ahead_of_snapshots() {
