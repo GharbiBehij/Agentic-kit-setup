@@ -175,7 +175,7 @@ test_strict_task_without_history_starts_at_step_1() {
 
 test_resume_floor_survives_deleting_a_record_from_the_working_tree() {
   _rstrict_at3
-  rm "$SB/docs/reacause/t1/02-snapshot-backend.md"
+  rm "$SB/docs/reacause/t1/02-snapshot-backend.md"; rm -f "$(_alog)"   # only HEAD can give step 3
   kit task other >/dev/null
   assert_exit 0 kit task t1
   assert_contains "$(kit status)" "step=3"
@@ -207,7 +207,8 @@ test_resume_refused_when_audit_is_two_steps_behind_snapshots() {
   _rstrict; kit step 2 >/dev/null; make_snapshot t1 01 1; make_snapshot t1 02 2; make_snapshot t1 03 3; sandbox_commit   # snap 4, audit 2
   kit task other >/dev/null
   local out; out="$(kit task t1)" && { echo "expected refusal"; return 1; }
-  assert_contains "$out" "step 4"; assert_contains "$out" "step 2"
+  assert_contains "$out" "snapshots say step 4"; assert_contains "$out" "audit says step 2"
+  assert_contains "$out" "ask the human"
   assert_contains "$(kit status)" "task=other"
 }
 
@@ -234,17 +235,7 @@ test_resume_refused_when_audit_is_far_ahead_of_snapshots() {
   assert_exit 1 kit task t1
   local out; out="$(kit task t1)" || true
   assert_contains "$out" "ask the human"
-  assert_contains "$out" "5"; assert_contains "$out" "2"
-  assert_contains "$(kit status)" "task=other"
-}
-
-test_resume_refused_when_audit_is_behind_snapshots() {
-  _rstrict; kit step 2 >/dev/null
-  make_snapshot t1 01 1; make_snapshot t1 02 2; make_snapshot t1 03 3; sandbox_commit   # snap_step 4, audit_max 2
-  kit task other >/dev/null
-  local out; out="$(kit task t1)" && { echo "expected refusal"; return 1; }
-  assert_contains "$out" "ask the human"
-  assert_contains "$out" "4"; assert_contains "$out" "2"
+  assert_contains "$out" "snapshots say step 2"; assert_contains "$out" "audit says step 5"
   assert_contains "$(kit status)" "task=other"
 }
 
@@ -376,4 +367,96 @@ test_strict_same_id_restart_still_refused_after_resume() {
   _rstrict_at3; kit task other >/dev/null; kit task t1 >/dev/null
   assert_exit 1 kit task t1
   assert_contains "$(kit status)" "step=3"
+}
+
+# Band upper edge: audit = snap+2 refuses.
+test_resume_refused_when_audit_is_two_steps_ahead_of_snapshots() {
+  _rstrict; make_snapshot t1 01 1; sandbox_commit; kit step 4 >/dev/null   # snap 2, audit 4
+  kit task other >/dev/null
+  local out; out="$(kit task t1)" && { echo "expected refusal"; return 1; }
+  assert_contains "$out" "snapshots say step 2"; assert_contains "$out" "audit says step 4"
+  assert_contains "$(kit status)" "task=other"
+}
+
+test_resume_at_the_largest_step_and_refuses_beyond_it() {
+  _rstrict; make_snapshot t1 01 999999998; sandbox_commit; rm -f "$(_alog)"
+  kit task other >/dev/null
+  assert_exit 0 kit task t1
+  assert_contains "$(kit status)" "step=999999999"
+  _rstrict; make_snapshot t1 01 999999999; sandbox_commit; rm -f "$(_alog)"
+  kit task other >/dev/null
+  assert_exit 1 kit task t1
+  assert_contains "$(kit status)" "task=other"
+}
+
+test_resume_takes_the_highest_step_not_the_last_record() {
+  _rstrict; make_snapshot t1 01 3; make_snapshot t1 02 2; sandbox_commit; rm -f "$(_alog)"
+  kit task other >/dev/null
+  assert_exit 0 kit task t1
+  assert_contains "$(kit status)" "step=4"
+}
+
+test_resume_refused_on_empty_step_in_sole_audit_event() {
+  _rstrict; make_snapshot t1 01 1; sandbox_commit
+  printf '%s\n' '{"ts":1,"task":"t1","step":"","event":"step_start","path":""}' > "$(_alog)"
+  kit task other >/dev/null
+  assert_exit 1 kit task t1
+  assert_contains "$(kit status)" "task=other"
+}
+
+test_resume_refused_on_missing_step_in_audit_event() {
+  _rstrict; make_snapshot t1 01 1; sandbox_commit
+  printf '%s\n' '{"ts":1,"task":"t1","event":"step_start","path":""}' > "$(_alog)"
+  kit task other >/dev/null
+  assert_exit 1 kit task t1
+}
+
+test_task_switch_refused_when_strict_list_is_a_fifo() {
+  _rstrict_at3; kit task other >/dev/null
+  rm "$SB/.claude/tdd/state/strict-tasks"; mkfifo "$SB/.claude/tdd/state/strict-tasks"
+  local code=0; (cd "$SB" && timeout 5 bash .claude/tdd/kit.sh task t1) >/dev/null 2>&1 || code=$?
+  assert_eq 1 "$code"
+  code=0; (cd "$SB" && timeout 5 bash .claude/tdd/kit.sh task other) >/dev/null 2>&1 || code=$?
+  assert_eq 1 "$code"
+  rm "$SB/.claude/tdd/state/strict-tasks"
+  assert_contains "$(kit status)" "task=other"
+}
+
+# Kit installed in a subdirectory of the git repository: HEAD records are still read.
+test_resume_reads_head_records_when_kit_is_in_a_subdirectory() {
+  sandbox_new
+  local top="$SB" f; mkdir "$top/sub"
+  for f in .claude src fake-tests.sh .fake-result; do mv "$top/$f" "$top/sub/$f"; done
+  SB="$top/sub"; export SB CLAUDE_PROJECT_DIR="$SB" TEST_CMD="$SB/fake-tests.sh"
+  echo a > "$SB/src/a.ts"; sandbox_commit
+  kit task t1 >/dev/null; kit strict add t1 >/dev/null
+  make_snapshot t1 01 1; make_snapshot t1 02 2; sandbox_commit
+  rm -r "$SB/docs/reacause/t1"; rm -f "$(_alog)"
+  kit task other >/dev/null
+  assert_exit 0 kit task t1
+  assert_contains "$(kit status)" "step=3"
+}
+
+# Documented human reset of a strict task: strict remove, task, strict add.
+test_human_reset_procedure_restarts_a_strict_task_at_step_1() {
+  _rstrict_at3
+  assert_exit 1 kit task t1
+  assert_contains "$(kit task t1)" "ask the human to reset it"
+  kit strict remove t1 >/dev/null
+  assert_exit 0 kit task t1
+  kit strict add t1 >/dev/null
+  assert_contains "$(kit status)" "task=t1"
+  assert_contains "$(kit status)" "step=1"
+  assert_contains "$(kit status)" "strict=yes"
+}
+
+test_human_reset_procedure_with_attempts_used_needs_clear_escalation_first() {
+  _rstrict_at3; echo 2 > "$SB/.claude/tdd/state/attempts"
+  kit strict remove t1 >/dev/null
+  assert_exit 1 kit task t1
+  kit clear-escalation >/dev/null
+  assert_exit 0 kit task t1
+  kit strict add t1 >/dev/null
+  assert_contains "$(kit status)" "step=1"
+  assert_contains "$(kit status)" "strict=yes"
 }

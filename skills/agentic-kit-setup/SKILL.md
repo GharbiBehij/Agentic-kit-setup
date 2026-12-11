@@ -91,4 +91,8 @@ Summarise what was installed, the config values, who the code owners are, and th
 - The kit cannot judge whether a red fails "for the right reason" beyond the error heuristic in `ERROR_REGEX`. Reviews still matter.
 - The strict list is per working copy (it lives in the gitignored `.claude/tdd/state/`): the human must run `kit.sh strict add <task-id>` in the working copy or worktree where the agent works. Added in another checkout, it is invisible there and the gate silently passes.
 - The Reacause gate trusts agent-declared state: `kit.sh step` refuses to go backwards and `kit.sh task <id>` refuses to restart a running strict task; switching back to a strict task resumes it at the step recovered from its snapshots (working tree and `HEAD`), cross-checked against the audit log, and a disagreement stops for the human. But an agent can still switch to a non-strict task id with `kit.sh task <other>`. The audit report and the `Uses` field measure claimed use, not proof; the human spot-check is the backstop.
+- Resume limits: deleting the audit log removes the resume cross-check (the snapshot floor still applies).
+- Resume limits: a committed deletion of a record lowers the resume floor (only the working tree and `HEAD` are read).
+- Resume limits: a reused task id with history can be refused until the human cleans up its records or audit events.
+- The project root (`CLAUDE_PROJECT_DIR`) must be the git top level: the Reacause gate reads snapshot `Files` at `Code-ref` by repository-root paths, so a kit installed in a subdirectory of the repository blocks strict steps as stale.
 - Gate state is shared per working copy: run implementation tasks sequentially (one worktree per parallel stream if needed).

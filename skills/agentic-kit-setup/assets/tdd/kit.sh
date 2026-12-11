@@ -10,6 +10,15 @@ if [ -f "$(dirname "$0")/reacause/audit.sh" ]; then source "$(dirname "$0")/reac
 valid_id() { [[ "${1:-}" =~ ^[A-Za-z0-9._-]+$ ]] && [ "$1" != "." ] && [ "$1" != ".." ]; }
 # Whole-line membership in the strict-tasks list.
 is_strict() { [ -f "$STATE_DIR/strict-tasks" ] && grep -qxF -- "$1" "$STATE_DIR/strict-tasks"; }
+# strict_rc <id>: 0 strict, 1 not strict (or no list), 2 the list exists but cannot be read (treat as doubt).
+# A FIFO or other non-regular file is "cannot be read": grep would block on it.
+strict_rc() {
+  local l="$STATE_DIR/strict-tasks" rc
+  [ -e "$l" ] || [ -L "$l" ] || return 1
+  [ -f "$l" ] && [ -r "$l" ] || return 2
+  grep -qxF -- "$1" "$l" 2>/dev/null; rc=$?
+  [ "$rc" -le 1 ] && return "$rc"; return 2
+}
 # The commit a step starts from: the Reacause gate judges the previous snapshot's staleness against it.
 mark_step_head() {
   local h; if h="$(git -C "$ROOT" rev-parse --verify -q HEAD 2>/dev/null)"; then put step_head "$h"; else clr step_head; fi
@@ -26,7 +35,7 @@ REC_RE='^[0-9]+-snapshot-[A-Za-z0-9._-]+\.md$'
 AUDIT_LOG="${AUDIT_LOG:-$STATE_DIR/reacause-audit.jsonl}"
 
 # resume_point <strict-task-id>: where a strict task picks up when an agent switches back to it.
-# Sets RESUME (the step) and RESUME_HISTORY (yes if it has records or step_start events), or RESUME_ERR and returns 1.
+# Sets RESUME (the step), or RESUME_ERR and returns 1.
 #   snap  = highest Step among docs/reacause/<id>/NN-snapshot-*.md, working tree and HEAD together, plus 1
 #           (deleting a committed record does not lower it); no records: 1.
 #   audit = highest step of the task's step_start events in the audit log; none: no cross-check.
@@ -36,7 +45,7 @@ AUDIT_LOG="${AUDIT_LOG:-$STATE_DIR/reacause-audit.jsonl}"
 resume_point() {
   local id="$1" rel="docs/reacause/$1" dir="$ROOT/docs/reacause/$1" f name v out line meta type obj
   local snap_max=0 audit_max=0 snap
-  RESUME=""; RESUME_ERR=""; RESUME_HISTORY=no
+  RESUME=""; RESUME_ERR=""
   # Working tree.
   if [ -e "$dir" ] || [ -L "$dir" ]; then
     if ! [ -d "$dir" ] || ! [ -r "$dir" ] || ! [ -x "$dir" ]; then RESUME_ERR="cannot read the records directory $rel"; return 1; fi
@@ -49,9 +58,10 @@ resume_point() {
       [ "$v" -gt "$snap_max" ] && snap_max="$v"
     done
   fi
-  # HEAD (committed records count even if deleted or edited in the working tree).
+  # HEAD (committed records count even if deleted or edited in the working tree). With -C, the path and the
+  # output are relative to ROOT, which also works when ROOT is a subdirectory of the repository.
   if git -C "$ROOT" rev-parse --verify -q 'HEAD^{commit}' >/dev/null 2>&1; then
-    out="$(git -C "$ROOT" ls-tree --full-tree HEAD -- "$rel/" 2>/dev/null)" || { RESUME_ERR="git could not list $rel at HEAD"; return 1; }
+    out="$(git -C "$ROOT" ls-tree HEAD -- "$rel/" 2>/dev/null)" || { RESUME_ERR="git could not list $rel at HEAD"; return 1; }
     while IFS= read -r line; do
       [ -n "$line" ] || continue
       meta="${line%%$'\t'*}"; name="${line#*$'\t'}"; name="${name##*/}"
@@ -73,21 +83,22 @@ resume_point() {
   if [ -e "$AUDIT_LOG" ] || [ -L "$AUDIT_LOG" ]; then
     if ! [ -f "$AUDIT_LOG" ] || ! [ -r "$AUDIT_LOG" ]; then RESUME_ERR="cannot read the audit log $(relpath "$AUDIT_LOG")"; return 1; fi
     out="$(jq -R -r --arg t "$id" \
-      'fromjson? | select(type == "object" and .event == "step_start" and .task == $t) | (.step | tostring)' \
+      'fromjson? | select(type == "object" and .event == "step_start" and .task == $t) | "s:" + (.step | tostring)' \
       "$AUDIT_LOG" 2>/dev/null)" || { RESUME_ERR="cannot parse the audit log $(relpath "$AUDIT_LOG")"; return 1; }
+    # Every matching event yields one "s:<step>" line, so an empty or missing step cannot pass as "no events".
     while IFS= read -r v; do
       [ -n "$out" ] || break
+      v="${v#s:}"
       [[ "$v" =~ $STEP_RE ]] || { RESUME_ERR="the audit log has a step_start event for '$id' with step '$v', not a positive integer of at most 9 digits"; return 1; }
       [ "$v" -gt "$audit_max" ] && audit_max="$v"
     done <<<"$out"
   fi
-  { [ "$snap_max" -gt 0 ] || [ "$audit_max" -gt 0 ]; } && RESUME_HISTORY=yes
   snap=$((snap_max + 1))
   [ "$snap" -le 999999999 ] || { RESUME_ERR="the snapshots put the next step at $snap, beyond 9 digits"; return 1; }
   if [ "$audit_max" -eq 0 ] || { [ "$audit_max" -ge $((snap - 1)) ] && [ "$audit_max" -le $((snap + 1)) ]; }; then
     RESUME=$(( audit_max > snap ? audit_max : snap )); return 0
   fi
-  RESUME_ERR="the snapshots put it at step $snap (highest Step in $rel/ is $snap_max) but the audit log says step $audit_max was started"
+  RESUME_ERR="snapshots say step $snap (highest Step in $rel/ is $snap_max), audit says step $audit_max (highest step_start in the audit log)"
   return 1
 }
 
@@ -109,7 +120,7 @@ case "$cmd" in
       fi
       # Restarting a strict task would put it back at step 1, where the Reacause gate never fires.
       # Any doubt about the list (unreadable) is treated as strict.
-      rc=1; [ -e "$STATE_DIR/strict-tasks" ] && { grep -qxF -- "$2" "$STATE_DIR/strict-tasks" 2>/dev/null; rc=$?; }
+      strict_rc "$2"; rc=$?
       if [ "$rc" -ne 1 ]; then
         echo "[agentic-kit] Task '$2' is strict and already running; restarting it would reset its step. Continue it, or ask the human to reset it."; exit 1
       fi
@@ -118,7 +129,7 @@ case "$cmd" in
     if [ "$2" != "$(get task)" ]; then
       # Switching to a strict task resumes it where its snapshots (cross-checked with the audit log) left it:
       # resetting it to step 1 would put it where the Reacause gate never fires.
-      rc=1; [ -e "$STATE_DIR/strict-tasks" ] && { grep -qxF -- "$2" "$STATE_DIR/strict-tasks" 2>/dev/null; rc=$?; }
+      strict_rc "$2"; rc=$?
       if [ "$rc" -gt 1 ]; then
         echo "[agentic-kit] Could not read the strict-tasks list, so cannot tell whether '$2' must resume. Stop and ask the human to fix it."; exit 1
       fi
