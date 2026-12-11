@@ -145,3 +145,214 @@ test_step_logs_step_start_event() {
   sandbox_new; kit task t1 >/dev/null; kit step 2 >/dev/null
   assert_eq "t1 2" "$(jq -r 'select(.event == "step_start" and .step == 2) | "\(.task) \(.step)"' "$SB/.claude/tdd/state/reacause-audit.jsonl")"
 }
+
+# --- R6: switching away from a strict task and back resumes it from its snapshots (never back to step 1). ---
+_st()   { cat "$SB/.claude/tdd/state/$1" 2>/dev/null; }
+_alog() { echo "$SB/.claude/tdd/state/reacause-audit.jsonl"; }
+# Strict task t1 at step 1 with src/a.ts committed (snapshot Files must exist at Code-ref).
+_rstrict() { sandbox_new; echo "a" > "$SB/src/a.ts"; sandbox_commit; kit task t1 >/dev/null; kit strict add t1 >/dev/null; }
+# t1 at step 3 with committed snapshots 01 (Step 1) and 02 (Step 2); audit has step_start 2 and 3.
+_rstrict_at3() { _rstrict; make_snapshot t1 01 1; kit step 2 >/dev/null; make_snapshot t1 02 2; kit step 3 >/dev/null; sandbox_commit; }
+
+test_strict_task_switch_away_and_back_resumes_at_next_step() {
+  _rstrict_at3
+  kit task other >/dev/null
+  assert_contains "$(kit status)" "step=1"
+  local out; out="$(kit task t1)"
+  assert_contains "$out" "resumed at step 3"
+  assert_contains "$(kit status)" "task=t1"
+  assert_contains "$(kit status)" "step=3"
+  assert_eq none "$(_st state)"; assert_eq 0 "$(_st attempts)"; assert_eq tdd "$(_st mode)"
+}
+
+test_strict_task_without_history_starts_at_step_1() {
+  _rstrict; kit strict add t2 >/dev/null
+  assert_exit 0 kit task t2
+  assert_contains "$(kit status)" "task=t2"
+  assert_contains "$(kit status)" "step=1"
+  assert_eq "" "$(jq -r 'select(.task == "t2") | .event' "$(_alog)" 2>/dev/null || true)"
+}
+
+test_resume_floor_survives_deleting_a_record_from_the_working_tree() {
+  _rstrict_at3
+  rm "$SB/docs/reacause/t1/02-snapshot-backend.md"
+  kit task other >/dev/null
+  assert_exit 0 kit task t1
+  assert_contains "$(kit status)" "step=3"
+}
+
+test_resume_uses_uncommitted_records_too() {
+  _rstrict; make_snapshot t1 01 1; kit step 2 >/dev/null; make_snapshot t1 02 2; kit step 3 >/dev/null   # nothing committed
+  kit task other >/dev/null
+  assert_exit 0 kit task t1
+  assert_contains "$(kit status)" "step=3"
+}
+
+# Decided rule: audit behind the snapshots is inconsistent, including "wrote the step-2 snapshot, had not yet
+# run kit.sh step 3" (snap 3, audit 2). The human decides; see the report's concerns.
+test_resume_refused_when_snapshot_written_but_next_step_not_started() {
+  _rstrict; make_snapshot t1 01 1; kit step 2 >/dev/null; make_snapshot t1 02 2
+  kit task other >/dev/null
+  assert_exit 1 kit task t1
+  assert_contains "$(kit status)" "task=other"
+}
+
+test_resume_when_audit_is_one_step_ahead_of_snapshots() {
+  _rstrict; make_snapshot t1 01 1; sandbox_commit; kit step 2 >/dev/null; kit step 3 >/dev/null   # died before 02
+  kit task other >/dev/null
+  assert_exit 0 kit task t1
+  assert_contains "$(kit status)" "step=3"
+  # the gate then demands the missing step-2 snapshot
+  assert_eq 2 "$(hook_gate src/a.ts)"
+  assert_contains "$(last_err)" "no snapshot for step 2"
+}
+
+test_resume_refused_when_audit_is_far_ahead_of_snapshots() {
+  _rstrict; make_snapshot t1 01 1; sandbox_commit; kit step 5 >/dev/null
+  kit task other >/dev/null
+  assert_exit 1 kit task t1
+  local out; out="$(kit task t1)" || true
+  assert_contains "$out" "ask the human"
+  assert_contains "$out" "5"; assert_contains "$out" "2"
+  assert_contains "$(kit status)" "task=other"
+}
+
+test_resume_refused_when_audit_is_behind_snapshots() {
+  _rstrict; kit step 2 >/dev/null
+  make_snapshot t1 01 1; make_snapshot t1 02 2; make_snapshot t1 03 3; sandbox_commit   # snap_step 4, audit_max 2
+  kit task other >/dev/null
+  local out; out="$(kit task t1)" && { echo "expected refusal"; return 1; }
+  assert_contains "$out" "ask the human"
+  assert_contains "$out" "4"; assert_contains "$out" "2"
+  assert_contains "$(kit status)" "task=other"
+}
+
+test_resume_without_audit_events_uses_snapshot_floor() {
+  _rstrict; make_snapshot t1 01 1; make_snapshot t1 02 2; sandbox_commit
+  rm -f "$(_alog)"
+  kit task other >/dev/null
+  assert_exit 0 kit task t1
+  assert_contains "$(kit status)" "step=3"
+}
+
+test_resume_refused_when_audit_log_is_unreadable() {
+  _rstrict_at3
+  kit task other >/dev/null
+  rm -f "$(_alog)"; mkdir "$(_alog)"
+  assert_exit 1 kit task t1
+  assert_contains "$(kit task t1)" "ask the human"
+  assert_contains "$(kit status)" "task=other"
+}
+
+test_resume_refused_on_garbage_step_in_audit_event() {
+  _rstrict_at3
+  kit task other >/dev/null
+  printf '%s\n' '{"ts":1,"task":"t1","step":"3x","event":"step_start","path":""}' >> "$(_alog)"
+  assert_exit 1 kit task t1
+}
+
+test_resume_refused_on_bad_step_header() {
+  local bad
+  for bad in abc 0 03 1234567890 ""; do
+    _rstrict; make_snapshot t1 01 1; make_snapshot t1 02 "$bad"
+    kit task other >/dev/null
+    assert_exit 1 kit task t1
+    assert_contains "$(kit task t1)" "ask the human"
+    assert_contains "$(kit status)" "task=other"
+  done
+}
+
+test_resume_refused_on_bad_step_header_in_head_only() {
+  _rstrict; make_snapshot t1 01 1; make_snapshot t1 02 x; sandbox_commit
+  rm "$SB/docs/reacause/t1/02-snapshot-backend.md"
+  kit task other >/dev/null
+  assert_exit 1 kit task t1
+}
+
+test_resume_refused_when_records_dir_is_unreadable() {
+  _rstrict; mkdir -p "$SB/docs/reacause"; echo x > "$SB/docs/reacause/t1"
+  kit task other >/dev/null
+  assert_exit 1 kit task t1
+  assert_contains "$(kit task t1)" "ask the human"
+}
+
+test_resume_refused_when_git_cannot_read_head() {
+  _rstrict_at3
+  kit task other >/dev/null
+  local bin; bin="$(mktemp -d "$SB/badgit.XXXXXX")"; local real; real="$(command -v git)"
+  printf '#!/bin/sh\nfor a in "$@"; do case "$a" in ls-tree|cat-file) echo "fatal: bad object" >&2; exit 128;; esac; done\nexec %s "$@"\n' "$real" > "$bin/git"
+  chmod +x "$bin/git"
+  local code=0 out; out="$(cd "$SB" && PATH="$bin:$PATH" bash .claude/tdd/kit.sh task t1 2>&1)" || code=$?
+  assert_eq 1 "$code"
+  assert_contains "$out" "ask the human"
+  assert_contains "$(kit status)" "task=other"
+}
+
+test_task_switch_refused_when_strict_list_is_unreadable() {
+  _rstrict_at3; kit task other >/dev/null
+  rm "$SB/.claude/tdd/state/strict-tasks"; mkdir "$SB/.claude/tdd/state/strict-tasks"
+  assert_exit 1 kit task t1
+  assert_contains "$(kit status)" "task=other"
+}
+
+test_non_strict_task_switch_back_still_starts_at_step_1() {
+  sandbox_new; echo a > "$SB/src/a.ts"; sandbox_commit; kit task t1 >/dev/null
+  make_snapshot t1 01 1; kit step 2 >/dev/null; make_snapshot t1 02 2; kit step 3 >/dev/null; sandbox_commit
+  kit task other >/dev/null
+  assert_exit 0 kit task t1
+  assert_contains "$(kit status)" "step=1"
+}
+
+test_resumed_task_cannot_go_below_its_floor() {
+  _rstrict_at3; kit task other >/dev/null; kit task t1 >/dev/null
+  assert_exit 1 kit step 2
+  assert_exit 1 kit step 1
+  assert_contains "$(kit status)" "step=3"
+}
+
+test_resume_records_step_head_and_logs_step_start() {
+  _rstrict_at3; kit task other >/dev/null
+  local before; before="$(jq -s 'length' "$(_alog)")"
+  kit task t1 >/dev/null
+  assert_eq "$(git -C "$SB" rev-parse HEAD)" "$(_st step_head)"
+  assert_eq "step_start t1 3" "$(tail -n 1 "$(_alog)" | jq -r '"\(.event) \(.task) \(.step)"')"
+  assert_eq $((before + 1)) "$(jq -s 'length' "$(_alog)")"
+  local started now; started="$(_st step_started)"; now="$(date +%s)"
+  [ $((now - started)) -le 5 ] || { echo "step_started too old"; return 1; }
+}
+
+test_resume_clears_per_task_flags() {
+  _rstrict_at3; kit suggest-strict "why" >/dev/null
+  local s="$SB/.claude/tdd/state"; echo sig > "$s/last_sig"; : > "$s/src_edited"; : > "$s/cycle_impl"; echo 2 > "$s/attempts"
+  kit task other >/dev/null; echo 2 > "$s/attempts"; kit suggest-strict "why" >/dev/null; echo sig > "$s/last_sig"; : > "$s/src_edited"; : > "$s/cycle_impl"
+  kit task t1 >/dev/null 2>&1 || true   # 'other' has attempts: switching to another id is still allowed
+  assert_contains "$(kit status)" "task=t1"
+  assert_eq 0 "$(_st attempts)"
+  assert_no_file "$s/suggested-strict"; assert_no_file "$s/last_sig"; assert_no_file "$s/src_edited"; assert_no_file "$s/cycle_impl"
+}
+
+test_resume_at_step_2_logs_step_start_but_step_1_does_not() {
+  _rstrict; make_snapshot t1 01 1; sandbox_commit; rm -f "$(_alog)"
+  kit task other >/dev/null; kit task t1 >/dev/null
+  assert_contains "$(kit status)" "step=2"
+  assert_eq "step_start t1 2" "$(tail -n 1 "$(_alog)" | jq -r '"\(.event) \(.task) \(.step)"')"
+}
+
+test_resumed_strict_task_needs_a_fresh_read_receipt_at_the_gate() {
+  _rstrict_at3
+  hook_read docs/reacause/t1/02-snapshot-backend.md >/dev/null
+  assert_eq 0 "$(hook_gate src/a.ts)"
+  kit task other >/dev/null
+  sleep 1
+  kit task t1 >/dev/null
+  assert_eq 2 "$(hook_gate src/a.ts)"
+  assert_contains "$(last_err)" "Read docs/reacause/t1/02-snapshot-backend.md before acting on step 3"
+  hook_read docs/reacause/t1/02-snapshot-backend.md >/dev/null
+  assert_eq 0 "$(hook_gate src/a.ts)"
+}
+
+test_strict_same_id_restart_still_refused_after_resume() {
+  _rstrict_at3; kit task other >/dev/null; kit task t1 >/dev/null
+  assert_exit 1 kit task t1
+  assert_contains "$(kit status)" "step=3"
+}

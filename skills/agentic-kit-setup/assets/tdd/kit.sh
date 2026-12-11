@@ -15,6 +15,81 @@ mark_step_head() {
   local h; if h="$(git -C "$ROOT" rev-parse --verify -q HEAD 2>/dev/null)"; then put step_head "$h"; else clr step_head; fi
 }
 
+# Step header of a record on stdin: first "Step:" line before the first "## " line, trimmed (as gate-check.sh reads it).
+step_header() {
+  awk '/^## / { exit } { sub(/\r$/, "") }
+       index($0, "Step:") == 1 { v = substr($0, 6); sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v); print v; exit }'
+}
+# A step value we can compare safely: no leading zero, at most 9 digits (as kit.sh step).
+STEP_RE='^[1-9][0-9]{0,8}$'
+REC_RE='^[0-9]+-snapshot-[A-Za-z0-9._-]+\.md$'
+AUDIT_LOG="${AUDIT_LOG:-$STATE_DIR/reacause-audit.jsonl}"
+
+# resume_point <strict-task-id>: where a strict task picks up when an agent switches back to it.
+# Sets RESUME (the step) and RESUME_HISTORY (yes if it has records or step_start events), or RESUME_ERR and returns 1.
+#   snap  = highest Step among docs/reacause/<id>/NN-snapshot-*.md, working tree and HEAD together, plus 1
+#           (deleting a committed record does not lower it); no records: 1.
+#   audit = highest step of the task's step_start events in the audit log; none: no cross-check.
+#   Consistent when there are no events, or audit is snap or snap+1 (died before writing the snapshot).
+# Fails closed: anything unreadable or unparseable is an error, never a default to step 1.
+resume_point() {
+  local id="$1" rel="docs/reacause/$1" dir="$ROOT/docs/reacause/$1" f name v out line meta type obj
+  local snap_max=0 audit_max=0 snap
+  RESUME=""; RESUME_ERR=""; RESUME_HISTORY=no
+  # Working tree.
+  if [ -e "$dir" ] || [ -L "$dir" ]; then
+    if ! [ -d "$dir" ] || ! [ -r "$dir" ] || ! [ -x "$dir" ]; then RESUME_ERR="cannot read the records directory $rel"; return 1; fi
+    for f in "$dir"/*; do
+      name="${f##*/}"
+      [[ "$name" =~ $REC_RE ]] || continue
+      if ! [ -f "$f" ] || ! [ -r "$f" ]; then RESUME_ERR="cannot read record $rel/$name"; return 1; fi
+      v="$(step_header < "$f")" || { RESUME_ERR="cannot read record $rel/$name"; return 1; }
+      [[ "$v" =~ $STEP_RE ]] || { RESUME_ERR="record $rel/$name has Step '$v', not a positive integer of at most 9 digits"; return 1; }
+      [ "$v" -gt "$snap_max" ] && snap_max="$v"
+    done
+  fi
+  # HEAD (committed records count even if deleted or edited in the working tree).
+  if git -C "$ROOT" rev-parse --verify -q 'HEAD^{commit}' >/dev/null 2>&1; then
+    out="$(git -C "$ROOT" ls-tree --full-tree HEAD -- "$rel/" 2>/dev/null)" || { RESUME_ERR="git could not list $rel at HEAD"; return 1; }
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      meta="${line%%$'\t'*}"; name="${line#*$'\t'}"; name="${name##*/}"
+      [[ "$name" =~ $REC_RE ]] || continue
+      read -r _ type obj _ <<<"$meta"
+      [ "$type" = blob ] || { RESUME_ERR="$rel/$name at HEAD is not a file"; return 1; }
+      out="$(git -C "$ROOT" cat-file blob "$obj" 2>/dev/null)" || { RESUME_ERR="git could not read $rel/$name at HEAD"; return 1; }
+      v="$(printf '%s\n' "$out" | step_header)"
+      [[ "$v" =~ $STEP_RE ]] || { RESUME_ERR="record $rel/$name at HEAD has Step '$v', not a positive integer of at most 9 digits"; return 1; }
+      [ "$v" -gt "$snap_max" ] && snap_max="$v"
+    done <<<"$out"
+  else
+    # No HEAD is fine only in a repository without any commit yet.
+    git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 \
+      && out="$(git -C "$ROOT" rev-list -n 1 --all 2>/dev/null)" && [ -z "$out" ] \
+      || { RESUME_ERR="git could not read HEAD"; return 1; }
+  fi
+  # Audit log: step_start events of this task.
+  if [ -e "$AUDIT_LOG" ] || [ -L "$AUDIT_LOG" ]; then
+    if ! [ -f "$AUDIT_LOG" ] || ! [ -r "$AUDIT_LOG" ]; then RESUME_ERR="cannot read the audit log $(relpath "$AUDIT_LOG")"; return 1; fi
+    out="$(jq -R -r --arg t "$id" \
+      'fromjson? | select(type == "object" and .event == "step_start" and .task == $t) | (.step | tostring)' \
+      "$AUDIT_LOG" 2>/dev/null)" || { RESUME_ERR="cannot parse the audit log $(relpath "$AUDIT_LOG")"; return 1; }
+    while IFS= read -r v; do
+      [ -n "$out" ] || break
+      [[ "$v" =~ $STEP_RE ]] || { RESUME_ERR="the audit log has a step_start event for '$id' with step '$v', not a positive integer of at most 9 digits"; return 1; }
+      [ "$v" -gt "$audit_max" ] && audit_max="$v"
+    done <<<"$out"
+  fi
+  { [ "$snap_max" -gt 0 ] || [ "$audit_max" -gt 0 ]; } && RESUME_HISTORY=yes
+  snap=$((snap_max + 1))
+  [ "$snap" -le 999999999 ] || { RESUME_ERR="the snapshots put the next step at $snap, beyond 9 digits"; return 1; }
+  if [ "$audit_max" -eq 0 ] || [ "$audit_max" -eq "$snap" ] || [ "$audit_max" -eq $((snap + 1)) ]; then
+    RESUME=$(( audit_max > snap ? audit_max : snap )); return 0
+  fi
+  RESUME_ERR="the snapshots put it at step $snap (highest Step in $rel/ is $snap_max) but the audit log says step $audit_max was started"
+  return 1
+}
+
 cmd="${1:-status}"
 case "$cmd" in
   status)
@@ -38,10 +113,28 @@ case "$cmd" in
         echo "[agentic-kit] Task '$2' is strict and already running; restarting it would reset its step. Continue it, or ask the human to reset it."; exit 1
       fi
     fi
+    start=1
+    if [ "$2" != "$(get task)" ]; then
+      # Switching to a strict task resumes it where its snapshots (cross-checked with the audit log) left it:
+      # resetting it to step 1 would put it where the Reacause gate never fires.
+      rc=1; [ -e "$STATE_DIR/strict-tasks" ] && { grep -qxF -- "$2" "$STATE_DIR/strict-tasks" 2>/dev/null; rc=$?; }
+      if [ "$rc" -gt 1 ]; then
+        echo "[agentic-kit] Could not read the strict-tasks list, so cannot tell whether '$2' must resume. Stop and ask the human to fix it."; exit 1
+      fi
+      if [ "$rc" -eq 0 ]; then
+        resume_point "$2" || { echo "[agentic-kit] Task '$2' is strict and cannot be resumed safely: $RESUME_ERR. Stop and ask the human to check docs/reacause/$2/ and the audit log."; exit 1; }
+        start="$RESUME"
+      fi
+    fi
     put task "$2"; put state none; put attempts 0; put mode tdd
-    put step 1; put step_started "$(date +%s)"; mark_step_head; clr suggested-strict
+    put step "$start"; put step_started "$(date +%s)"; mark_step_head; clr suggested-strict
     clr last_sig; clr src_edited; clr cycle_impl
-    echo "[agentic-kit] Task '$2' started. Write a failing test first." ;;
+    if [ "$start" -ge 2 ]; then
+      audit_event step_start "$2" "$start"
+      echo "[agentic-kit] Task '$2' resumed at step $start from its snapshots in docs/reacause/$2/. Read the step $((start - 1)) snapshot before acting."
+    else
+      echo "[agentic-kit] Task '$2' started. Write a failing test first."
+    fi ;;
   step)
     [ -n "$(get task)" ] || { echo "[agentic-kit] No task started. Run: kit.sh task <id>"; exit 1; }
     # At most 9 digits: shell integer comparisons never overflow, and any comparison error refuses.
