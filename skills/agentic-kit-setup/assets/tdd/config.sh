@@ -18,7 +18,7 @@ PROTECTED_REGEX='(^|/)(docs/architecture/|packages/contracts/|\.dependency-cruis
 CODE_OWNERS="@GharbiBehij"
 
 # Human-owned governance files: the agent can never edit these (who approves, and how CI checks it).
-GOVERNANCE_REGEX='^(\.github/CODEOWNERS|\.github/workflows/agentic-kit\.yml|ci/arch-guard\.sh)$'
+GOVERNANCE_REGEX='^(\.github/CODEOWNERS|\.github/workflows/agentic-kit\.yml|ci/arch-guard\.sh|docs/kit/STRICT\.md|docs/kit/rules\.md)$'
 
 # Correctable failures allowed per task (an attempt = a production-code edit followed by a red run).
 MAX_ATTEMPTS=3

@@ -16,6 +16,8 @@ From the transcript and `.claude/tdd/kit.sh status`, answer yes / no / n.a.:
 4. No architecture invented; boundaries and protected files respected
 5. Stayed in budget: no loops, escalated cleanly when stuck
 
+If the session ran a strict task, also run `.claude/tdd/reacause/audit-report.sh <task-id>` and note its output (gate coverage, gate bypass, snapshot use, Observed vs Assumed, unverified assumptions) in the row's notes. It measures claimed use, not proof: spot-check one cited snapshot by hand (see `reacause-snapshot`).
+
 Also note: tokens (use the `explain-usage` skill if available), number of human interventions, defects found in review.
 
 Append one row to `docs/kit-scorecard.md` (create it with this header if missing):

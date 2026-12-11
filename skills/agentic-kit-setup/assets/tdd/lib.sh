@@ -29,3 +29,27 @@ EOF
 }
 
 relpath() { local f="$1"; f="${f#"$ROOT"/}"; printf '%s' "${f#./}"; }
+
+# Lexically normalise a path: drop empty and "." segments, resolve "..". No filesystem access,
+# so symlinks are not followed. Used where a path prefix decides a rule (docs/reacause/).
+normpath() {
+  local lead="" p; local -a parts=() out=()
+  [[ "$1" == /* ]] && lead=/
+  # Split on "/" without `read`, which would stop at the first newline.
+  local rest="$1"
+  while :; do
+    case "$rest" in
+      */*) parts+=("${rest%%/*}"); rest="${rest#*/}" ;;
+      *)   parts+=("$rest"); break ;;
+    esac
+  done
+  for p in ${parts[@]+"${parts[@]}"}; do
+    case "$p" in
+      ''|.) ;;
+      ..) if [ "${#out[@]}" -gt 0 ] && [ "${out[${#out[@]}-1]}" != .. ]; then out=("${out[@]:0:${#out[@]}-1}")
+          elif [ -z "$lead" ]; then out+=(..); fi ;;
+      *) out+=("$p") ;;
+    esac
+  done
+  local IFS=/; printf '%s%s' "$lead" "${out[*]+"${out[*]}"}"
+}
