@@ -21,7 +21,16 @@ sandbox_new() {
       --code-owners "@owner" --yes >/dev/null
   elif [ -d "$KIT_SKILL_DIR/assets/.claude" ]; then
     cp -R "$KIT_SKILL_DIR/assets/.claude" "$SB/.claude"
+  else
+    # v1 kit layout: assets/tdd + assets/hooks (+ assets/reacause when present)
+    mkdir -p "$SB/.claude" "$SB/src"
+    cp -R "$KIT_SKILL_DIR/assets/tdd" "$SB/.claude/tdd"
+    cp -R "$KIT_SKILL_DIR/assets/hooks" "$SB/.claude/hooks"
+    [ -d "$KIT_SKILL_DIR/assets/reacause" ] && cp -R "$KIT_SKILL_DIR/assets/reacause" "$SB/.claude/tdd/reacause"
+    find "$SB/.claude" -name '*.sh' -exec chmod +x {} +
   fi
+  mkdir -p "$SB/src"
+  export TEST_CMD="$SB/fake-tests.sh"
 
   cat > "$SB/fake-tests.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -69,6 +78,30 @@ hook_edit_replace() {
   echo "$code"
 }
 
+# hook_read <relpath>  -> prints the PostToolUse(Read) hook's exit code
+hook_read() {
+  local code=0
+  jq -n --arg f "$SB/$1" '{tool_name:"Read",tool_input:{file_path:$f}}' \
+    | bash "$SB/.claude/hooks/log-reads.sh" >/dev/null 2>"$SB/.last-err" || code=$?
+  echo "$code"
+}
+
+# hook_post_write <relpath>  -> prints the PostToolUse(Write) hook's exit code
+hook_post_write() {
+  local code=0
+  jq -n --arg f "$SB/$1" '{tool_name:"Write",tool_input:{file_path:$f}}' \
+    | bash "$SB/.claude/hooks/check-snapshot.sh" >/dev/null 2>"$SB/.last-err" || code=$?
+  echo "$code"
+}
+
+# hook_gate <relpath>  -> prints the PreToolUse(Write) strict-task gate hook's exit code
+hook_gate() {
+  local code=0
+  jq -n --arg f "$SB/$1" '{tool_name:"Write",tool_input:{file_path:$f,content:"x"}}' \
+    | bash "$SB/.claude/hooks/reacause-gate.sh" >/dev/null 2>"$SB/.last-err" || code=$?
+  echo "$code"
+}
+
 # hook_bash <command>
 hook_bash() {
   local code=0
@@ -85,5 +118,58 @@ hook_stop() {
   echo "$code"
 }
 
-kit()       { (cd "$SB" && bash "$SB/.claude/kit/engine/kit.sh" "$@"); }
-run_tests() { (cd "$SB" && bash "$SB/.claude/kit/engine/run-tests.sh" "$@"); }
+# Use the v2 engine when installed, else the v1 .claude/tdd scripts.
+_engine_dir() { if [ -d "$SB/.claude/kit/engine" ]; then echo "$SB/.claude/kit/engine"; else echo "$SB/.claude/tdd"; fi; }
+kit()       { (cd "$SB" && bash "$(_engine_dir)/kit.sh" "$@"); }
+run_tests() { (cd "$SB" && bash "$(_engine_dir)/run-tests.sh" "$@"); }
+
+# sandbox_commit: stage everything in the sandbox and commit it (gives HEAD a sha).
+sandbox_commit() {
+  git -C "$SB" add -A
+  git -C "$SB" commit -q --allow-empty -m "${1:-sandbox commit}"
+}
+
+# make_snapshot <task-id> <NN> <step> [agent=backend] [files=src/a.ts]
+# Writes a valid Reacause snapshot at $SB/docs/reacause/<task-id>/<NN>-snapshot-<agent>.md.
+# Code-ref is the sandbox's current HEAD (commit first).
+make_snapshot() {
+  local task="$1" nn="$2" step="$3" agent="${4:-backend}" files="${5:-src/a.ts}"
+  local dir="$SB/docs/reacause/$task"
+  mkdir -p "$dir"
+  cat > "$dir/$nn-snapshot-$agent.md" <<EOT
+Type: snapshot
+Task: $task
+Step: $step
+Agent: $agent
+Date: 2026-01-01
+Strict: no
+Code-ref: $(git -C "$SB" rev-parse HEAD)
+Files: $files
+Supersedes: none
+
+## Cause
+Why this step exists.
+
+## Reason
+Why the chosen approach.
+
+## Way of thinking
+How the problem was approached.
+
+## Observed
+- [source: $files] the function returns early
+
+## Assumed
+- the caller validates input (verify: read the caller)
+
+## Decision
+Keep the early return.
+
+## Next step needs
+Nothing further.
+
+## Uses
+
+## Conflicts
+EOT
+}

@@ -8,6 +8,7 @@
 - Run tests ONLY through `.claude/tdd/run-tests.sh` (add a spec path to run one file). This is how red/green is recorded.
 - Implementation tasks run one at a time: the TDD gate state is shared, so no parallel implementation agents.
 - Never edit `.claude/tdd/`, `.claude/hooks/` or `.claude/settings.json`. Never run `kit.sh approve-arch` or `kit.sh clear-escalation`: those are human-only.
+- Strict tasks (the human runs `kit.sh strict add <task-id>`; you may only run `kit.sh suggest-strict "<reason>"`): run `kit.sh step <n>` at each step, write a Reacause snapshot at the end of each step, and read the previous snapshot before acting. See the `reacause-snapshot` skill. Never run `kit.sh strict`: it is human-only.
 - If a hook blocks you, do not work around it. Follow its message, or escalate.
 
 ## Source of truth (read before brainstorming or planning)
@@ -25,5 +26,5 @@
 
 ## Commands
 - Tests: `.claude/tdd/run-tests.sh` (full) · `.claude/tdd/run-tests.sh path/to/file.spec.ts` (one file)
-- Kit: `.claude/tdd/kit.sh status | task <id> | mode tdd|refactor | pipeline A|B`
+- Kit: `.claude/tdd/kit.sh status | task <id> | step <n> | mode tdd|refactor | pipeline A|B | suggest-strict "<reason>"`
 - Architecture check: `npx depcruise --config .dependency-cruiser.cjs src`

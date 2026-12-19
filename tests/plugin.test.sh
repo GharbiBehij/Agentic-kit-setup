@@ -32,7 +32,7 @@ test_every_skill_name_matches_folder() {
 
 test_expected_skills_present() {
   local s
-  for s in agentic-kit-setup feature-pipeline architecture-change-pipeline session-scorecard; do
+  for s in agentic-kit-setup feature-pipeline architecture-change-pipeline session-scorecard reacause-snapshot; do
     assert_file "$REPO_DIR/skills/$s/SKILL.md"
   done
 }

@@ -83,6 +83,7 @@ Review state is **not stored**. It is recomputed from the committed records in `
 | From | Record type | To | Writer |
 |---|---|---|---|
 | any | `deviation` | (unchanged) | implementer, at the moment of deviating |
+| any | `snapshot` | (unchanged) | any agent, at the end of every step |
 | `in_review` | `rejection` | `disputed` | reviewer / consultant |
 | `disputed` | `defense` | `defense_review` | implementer (exactly one defense round) |
 | `disputed` | `concession` | `resolved` | implementer |
@@ -132,6 +133,7 @@ Only a human may do these. The agent is blocked from running them locally; on Gi
 | `approve-design` | `kit.sh approve-design` (pipeline B, design-system changes), after accepting the ADR |
 | `approve-mockup` | `kit.sh approve-mockup <task-id>`: writes `docs/design/mockups/<task-id>/APPROVED` |
 | `clear-escalation` | `kit.sh clear-escalation` after reading the escalation report |
+| `strict add\|remove` | `kit.sh strict add\|remove <task-id>`: only the human decides which tasks are strict (the agent may only run `kit.sh suggest-strict`) |
 | `decide-dispute` | Writing the `human-decision` Reacause record |
 | Accept an ADR | Set `Status: Accepted` in the ADR |
 | Accept a visual baseline | Run the `update-baselines` GitHub job (design owners only) and approve its commit |
@@ -149,7 +151,7 @@ There is **no** local baseline approval command.
 | `baseline` | Visual baselines | Never edited by the agent; §8 |
 | `protected` | Architecture snapshot, contracts, business rules, error policy, dependency rules | Locked in pipeline A; in B only after `approve-arch` |
 | `design_protected` | Design tokens, design snapshot, UX rules, component inventory | Locked in pipeline A; in B only after `approve-design` |
-| `governance` | `.claude/kit/`, `.claude/hooks/`, `.claude/agents/`, `.claude/settings.json`, `.github/`, `ci/`, `CLAUDE.md`, this file | Never edited by the agent |
+| `governance` | `.claude/kit/`, `.claude/hooks/`, `.claude/agents/`, `.claude/settings.json`, `.github/`, `ci/`, `CLAUDE.md`, `docs/kit/STRICT.md`, this file | Never edited by the agent |
 | `other` | Everything else | Not gated |
 
 ADRs: the agent may write `Status: Proposed` only; an Accepted ADR is read-only for the agent. Reacause records: the agent may never write a `human-decision` record.

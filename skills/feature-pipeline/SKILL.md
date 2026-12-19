@@ -34,13 +34,14 @@ Show the plan to the human before implementing when the work spans more than a f
 Use `superpowers:subagent-driven-development` (or `superpowers:executing-plans` when working inline). Tasks run sequentially: the TDD gate state is shared, so never dispatch parallel implementation agents in one working copy.
 
 For each task:
-1. `.claude/tdd/kit.sh task <task-id>`
+1. `.claude/tdd/kit.sh task <task-id>`. If the task touches an external system (payment provider, third-party API, service extraction), run `.claude/tdd/kit.sh suggest-strict "<reason>"` and tell the human; only they can make it strict (`kit.sh strict add`). Never decide a task is not strict yourself.
 2. Follow `superpowers:test-driven-development` for each behavior:
    - write one test, run `.claude/tdd/run-tests.sh <spec>`, confirm RED on an assertion (the kit locks production files until it sees one)
    - minimal production code, run again until GREEN
    - run the FULL suite with `.claude/tdd/run-tests.sh` (no args)
    - refactor: `kit.sh mode refactor`, change, full suite green, `kit.sh mode tdd`
-3. Task done = full suite green with clean output, `npx depcruise --config .dependency-cruiser.cjs src` passing, then `superpowers:verification-before-completion` and a review of the task.
+3. Strict task: run `kit.sh step <n>` when each step starts. On step 2 and later, `Read` the previous step's snapshot first or the gate blocks edits. At the end of every step (strict or not), commit, then write a snapshot (`reacause-snapshot` skill) before starting the next step.
+4. Task done = full suite green with clean output, `npx depcruise --config .dependency-cruiser.cjs src` passing, then `superpowers:verification-before-completion` and a review of the task.
 
 ## 5. Errors and limits (from docs/error-policy.md)
 | Situation | Do |
